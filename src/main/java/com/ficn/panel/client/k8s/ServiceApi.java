@@ -37,4 +37,11 @@ public class ServiceApi {
     public void delete(String token, String namespace, String serviceName) {
         k8sHttpClient.delete(token, K8sApiPaths.service(namespace, serviceName));
     }
+
+    public ServiceSpecResponse patch(String token, String namespace, String serviceName,
+                                     Object body, boolean dryRun) {
+        return k8sHttpClient.patchMerge(token,
+                K8sApiPaths.withDryRun(K8sApiPaths.service(namespace, serviceName), dryRun),
+                body, ServiceSpecResponse.class);
+    }
 }

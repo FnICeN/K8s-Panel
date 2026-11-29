@@ -7,6 +7,15 @@ public final class ResourcePatchRequests {
     public record Replicas(Integer replicas, String resourceVersion) {
     }
 
+    public record Paused(Boolean paused, String resourceVersion) {
+    }
+
+    public record RollingUpdate(Object maxSurge, Object maxUnavailable, String resourceVersion) {
+    }
+
+    public record SessionAffinity(String sessionAffinity, String resourceVersion) {
+    }
+
     public record Schedulability(Boolean unschedulable, String resourceVersion) {
     }
 

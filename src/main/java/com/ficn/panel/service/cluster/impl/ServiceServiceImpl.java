@@ -1,11 +1,15 @@
 package com.ficn.panel.service.cluster.impl;
 
 import com.ficn.panel.client.k8s.ServiceApi;
+import com.ficn.panel.exception.BusinessException;
+import com.ficn.panel.exception.ErrorCode;
 import com.ficn.panel.model.dto.cluster.K8sListResponse;
+import com.ficn.panel.model.dto.cluster.ResourcePatchRequests;
 import com.ficn.panel.model.dto.cluster.ServiceSpecResponse;
 import com.ficn.panel.model.entity.vo.ServiceVO;
 import com.ficn.panel.parser.K8sResourceYamlParser;
 import com.ficn.panel.service.cluster.ServiceService;
+import com.ficn.panel.service.cluster.ResourcePatchPayloads;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -46,5 +50,23 @@ public class ServiceServiceImpl implements ServiceService {
     @Override
     public void deleteService(String token, String namespace, String serviceName) {
         serviceApi.delete(token, namespace, serviceName);
+    }
+
+    @Override
+    public ServiceSpecResponse setSessionAffinity(String token, String namespace, String serviceName,
+                                                  ResourcePatchRequests.SessionAffinity request, boolean dryRun) {
+        var payload = ResourcePatchPayloads.sessionAffinity(request);
+        ServiceSpecResponse current = serviceApi.get(token, namespace, serviceName);
+        if (current == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Service 不存在");
+        }
+        if (current.getSpec() != null && "ExternalName".equals(current.getSpec().getType())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "ExternalName Service 不支持会话保持");
+        }
+        ServiceSpecResponse result = serviceApi.patch(token, namespace, serviceName, payload, dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Service 不存在");
+        }
+        return result;
     }
 }

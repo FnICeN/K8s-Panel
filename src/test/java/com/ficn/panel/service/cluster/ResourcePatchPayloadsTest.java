@@ -11,6 +11,42 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ResourcePatchPayloadsTest {
     @Test
+    void secondBatchPatchesOnlyRequestedFields() {
+        assertThat(ResourcePatchPayloads.paused(new ResourcePatchRequests.Paused(true, "rv")))
+                .isEqualTo(Map.of("metadata", Map.of("resourceVersion", "rv"),
+                        "spec", Map.of("paused", true)));
+        assertThat(ResourcePatchPayloads.rollingUpdate(
+                new ResourcePatchRequests.RollingUpdate(1, "25%", "rv")))
+                .isEqualTo(Map.of("metadata", Map.of("resourceVersion", "rv"),
+                        "spec", Map.of("strategy", Map.of("rollingUpdate",
+                                Map.of("maxSurge", 1, "maxUnavailable", "25%")))));
+        assertThat(ResourcePatchPayloads.sessionAffinity(
+                new ResourcePatchRequests.SessionAffinity("ClientIP", "rv")))
+                .isEqualTo(Map.of("metadata", Map.of("resourceVersion", "rv"),
+                        "spec", Map.of("sessionAffinity", "ClientIP")));
+    }
+
+    @Test
+    void invalidSecondBatchValuesAreRejected() {
+        assertThatThrownBy(() -> ResourcePatchPayloads.paused(new ResourcePatchRequests.Paused(null, "rv")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ResourcePatchPayloads.rollingUpdate(
+                new ResourcePatchRequests.RollingUpdate(0, "0%", "rv")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ResourcePatchPayloads.rollingUpdate(
+                new ResourcePatchRequests.RollingUpdate(-1, "25%", "rv")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ResourcePatchPayloads.rollingUpdate(
+                new ResourcePatchRequests.RollingUpdate(1, "bad", "rv")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ResourcePatchPayloads.sessionAffinity(
+                new ResourcePatchRequests.SessionAffinity("Other", "rv")))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> ResourcePatchPayloads.sessionAffinity(
+                new ResourcePatchRequests.SessionAffinity("None", "")))
+                .isInstanceOf(BusinessException.class);
+    }
+    @Test
     void replicasAndSchedulabilityOnlyPatchTheirOwnFieldWithVersion() {
         assertThat(ResourcePatchPayloads.replicas(new ResourcePatchRequests.Replicas(0, "rv1")))
                 .isEqualTo(Map.of("metadata", Map.of("resourceVersion", "rv1"),

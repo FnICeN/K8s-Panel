@@ -34,4 +34,10 @@ public interface DeploymentService {
 
     DeploymentSpecResponse editAnnotation(String token, String namespace, String deploymentName,
                                            ResourcePatchRequests.Annotation request, boolean dryRun);
+
+    DeploymentSpecResponse setPaused(String token, String namespace, String deploymentName,
+                                     ResourcePatchRequests.Paused request, boolean dryRun);
+
+    DeploymentSpecResponse setRollingUpdate(String token, String namespace, String deploymentName,
+                                            ResourcePatchRequests.RollingUpdate request, boolean dryRun);
 }

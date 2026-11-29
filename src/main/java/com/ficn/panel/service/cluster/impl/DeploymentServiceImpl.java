@@ -157,6 +157,37 @@ public class DeploymentServiceImpl implements DeploymentService {
         return result;
     }
 
+    @Override
+    public DeploymentSpecResponse setPaused(String token, String namespace, String deploymentName,
+                                             ResourcePatchRequests.Paused request, boolean dryRun) {
+        DeploymentSpecResponse result = deploymentApi.patch(token, namespace, deploymentName,
+                ResourcePatchPayloads.paused(request), dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Deployment 不存在");
+        }
+        return result;
+    }
+
+    @Override
+    public DeploymentSpecResponse setRollingUpdate(String token, String namespace, String deploymentName,
+                                                    ResourcePatchRequests.RollingUpdate request, boolean dryRun) {
+        Map<String, Object> payload = ResourcePatchPayloads.rollingUpdate(request);
+        DeploymentSpecResponse current = deploymentApi.get(token, namespace, deploymentName);
+        if (current == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Deployment 不存在");
+        }
+        String strategyType = current.getSpec() == null || current.getSpec().getStrategy() == null
+                ? null : current.getSpec().getStrategy().getType();
+        if (StringUtils.hasText(strategyType) && !"RollingUpdate".equals(strategyType)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "仅 RollingUpdate 策略可修改滚动更新参数");
+        }
+        DeploymentSpecResponse result = deploymentApi.patch(token, namespace, deploymentName, payload, dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Deployment 不存在");
+        }
+        return result;
+    }
+
     private String getLabelSelector(DeploymentSpecResponse deployment) {
         Deployment.DeploymentSpec spec = deployment.getSpec();
         if (spec == null || spec.getSelector() == null) {

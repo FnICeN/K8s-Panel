@@ -394,6 +394,30 @@ public class ClusterController {
         return ResultUtils.success(deploymentService.setReplicas(user.getIdToken(), namespace, name, body, dryRun));
     }
 
+    @PatchMapping(value = "/deployments/{namespace}/{deployment_name}/paused", produces = "application/json")
+    @Operation(summary = "暂停或恢复 Deployment 发布")
+    public BaseResponse<DeploymentSpecResponse> setDeploymentPaused(
+            @PathVariable String namespace, @PathVariable("deployment_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.Paused body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(deploymentService.setPaused(user.getIdToken(), namespace, name, body, dryRun));
+    }
+
+    @PatchMapping(value = "/deployments/{namespace}/{deployment_name}/rolling-update", produces = "application/json")
+    @Operation(summary = "设置 Deployment 滚动更新参数")
+    public BaseResponse<DeploymentSpecResponse> setDeploymentRollingUpdate(
+            @PathVariable String namespace, @PathVariable("deployment_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.RollingUpdate body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(deploymentService.setRollingUpdate(user.getIdToken(), namespace, name, body, dryRun));
+    }
+
     @PatchMapping(value = "/deployments/{namespace}/{deployment_name}/annotations", produces = "application/json")
     @Operation(summary = "新增、修改或删除 Deployment 的指定注解")
     public BaseResponse<DeploymentSpecResponse> editDeploymentAnnotation(
@@ -488,6 +512,18 @@ public class ClusterController {
         ServiceSpecResponse service = serviceService.getService(user.getIdToken(), namespace, name);
         ThrowUtils.throwIf(service == null, ErrorCode.NOT_FOUND_ERROR, "获取service详情失败，service可能不存在");
         return ResultUtils.success(service);
+    }
+
+    @PatchMapping(value = "/services/{namespace}/{service_name}/session-affinity", produces = "application/json")
+    @Operation(summary = "设置 Service 会话保持")
+    public BaseResponse<ServiceSpecResponse> setServiceSessionAffinity(
+            @PathVariable String namespace, @PathVariable("service_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.SessionAffinity body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(serviceService.setSessionAffinity(user.getIdToken(), namespace, name, body, dryRun));
     }
 
     @GetMapping(value="/services/{namespace}/{service_name}/all", produces = "application/json")
