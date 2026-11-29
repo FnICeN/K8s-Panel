@@ -39,6 +39,39 @@ export async function patchDeploymentReplicas(
   )
 }
 
+export type RollingUpdateValue = number | string
+
+export async function patchDeploymentPaused(
+  namespace: string, name: string,
+  body: { paused: boolean; resourceVersion: string }, dryRun = true,
+) {
+  return request<{ code?: number; data?: API.DeploymentSpecResponse }>(
+    `/cluster/deployments/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/paused`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
+export async function patchDeploymentRollingUpdate(
+  namespace: string, name: string,
+  body: { maxSurge: RollingUpdateValue; maxUnavailable: RollingUpdateValue; resourceVersion: string },
+  dryRun = true,
+) {
+  return request<{ code?: number; data?: API.DeploymentSpecResponse }>(
+    `/cluster/deployments/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/rolling-update`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
+export async function patchServiceSessionAffinity(
+  namespace: string, name: string,
+  body: { sessionAffinity: 'None' | 'ClientIP'; resourceVersion: string }, dryRun = true,
+) {
+  return request<{ code?: number; data?: API.ServiceSpecResponse }>(
+    `/cluster/services/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/session-affinity`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
 export async function patchDeploymentAnnotation(
   namespace: string,
   name: string,

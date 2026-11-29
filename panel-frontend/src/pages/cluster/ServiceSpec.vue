@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { deleteService, getService, getServiceAll } from '@/api/clusterController.ts'
+import { deleteService, getService, getServiceAll, patchServiceSessionAffinity } from '@/api/clusterController.ts'
 import { DeleteOutlined, InfoCircleOutlined, RedoOutlined } from '@ant-design/icons-vue'
 import { Modal, message } from 'ant-design-vue'
 import { h, onMounted, ref, watch } from 'vue'
@@ -15,6 +15,13 @@ const deleting = ref(false)
 const serviceData = ref<API.ServiceSpecResponse>({})
 const yamlContent = ref('')
 const yamlLoading = ref(false)
+const affinityOpen = ref(false)
+const affinityBusy = ref(false)
+const affinityValue = ref<'None' | 'ClientIP'>('None')
+const affinityPreview = ref<{
+  body: { sessionAffinity: 'None' | 'ClientIP'; resourceVersion: string }
+  result: string
+} | null>(null)
 
 onMounted(() => {
   loadServiceData()
@@ -68,6 +75,47 @@ const handleRefresh = () => {
   if (activeTab.value === 'yaml') {
     loadYamlData()
   }
+}
+
+const openAffinityEditor = () => {
+  affinityValue.value = serviceData.value.spec?.sessionAffinity === 'ClientIP' ? 'ClientIP' : 'None'
+  affinityPreview.value = null
+  affinityOpen.value = true
+}
+
+const closeAffinityEditor = () => { if (!affinityBusy.value) affinityOpen.value = false }
+watch(affinityValue, () => { affinityPreview.value = null })
+
+const previewAffinity = async () => {
+  const resourceVersion = serviceData.value.metadata?.resourceVersion
+  if (!resourceVersion) return message.warning('资源版本缺失，请刷新后重试')
+  const body = { sessionAffinity: affinityValue.value, resourceVersion }
+  try {
+    affinityBusy.value = true
+    const response = await patchServiceSessionAffinity(namespace.value, serviceName.value, body, true)
+    if (response.data.code !== 0 || !response.data.data) return
+    affinityPreview.value = { body, result: response.data.data.spec?.sessionAffinity || body.sessionAffinity }
+    message.success('服务端试运行通过，尚未保存')
+  } catch (error) {
+    console.error('Service affinity preview failed:', error)
+    message.error('试运行失败')
+  } finally { affinityBusy.value = false }
+}
+
+const applyAffinity = async () => {
+  if (!affinityPreview.value) return
+  try {
+    affinityBusy.value = true
+    const response = await patchServiceSessionAffinity(namespace.value, serviceName.value, affinityPreview.value.body, false)
+    if (response.data.code === 40900) { affinityPreview.value = null; affinityOpen.value = false; handleRefresh(); return }
+    if (response.data.code !== 0 || !response.data.data) return
+    affinityOpen.value = false
+    message.success('会话保持已更新')
+    handleRefresh()
+  } catch (error) {
+    console.error('Service affinity update failed:', error)
+    message.error('更新失败')
+  } finally { affinityBusy.value = false }
 }
 
 const handleDescribe = () => {
@@ -194,6 +242,13 @@ const getPortsText = () => {
                   <span class="info-value">{{ serviceData.spec?.clusterIP || '-' }}</span>
                 </div>
                 <div class="info-item">
+                  <span class="info-label-line">
+                    <span class="info-label">会话保持</span>
+                    <button v-if="serviceData.spec?.type !== 'ExternalName'" type="button" class="inline-edit-link" :disabled="!serviceData.metadata?.resourceVersion" @click="openAffinityEditor">修改</button>
+                  </span>
+                  <span class="info-value">{{ serviceData.spec?.sessionAffinity || 'None' }}</span>
+                </div>
+                <div class="info-item">
                   <span class="info-label">外部 IP</span>
                   <span class="info-value">{{ getExternalIP() }}</span>
                 </div>
@@ -273,6 +328,21 @@ const getPortsText = () => {
         </a-tab-pane>
       </a-tabs>
     </a-spin>
+    <a-modal :open="affinityOpen" title="修改 Service 会话保持" :footer="null" :mask-closable="!affinityBusy" :keyboard="!affinityBusy" :closable="!affinityBusy" @cancel="closeAffinityEditor">
+      <a-space direction="vertical" style="width: 100%">
+        <div>当前：{{ serviceData.spec?.sessionAffinity || 'None' }}</div>
+        <a-select v-model:value="affinityValue" :disabled="affinityBusy" style="width: 100%">
+          <a-select-option value="None">None（不保持）</a-select-option>
+          <a-select-option value="ClientIP">ClientIP（按客户端 IP 保持）</a-select-option>
+        </a-select>
+        <a-alert v-if="affinityPreview" type="success" show-icon :message="`服务端试运行通过：${serviceData.spec?.sessionAffinity || 'None'} → ${affinityPreview.result}，尚未保存`" />
+        <a-space style="display: flex; justify-content: flex-end">
+          <a-button :disabled="affinityBusy" @click="closeAffinityEditor">取消</a-button>
+          <a-button :loading="affinityBusy" @click="previewAffinity">试运行</a-button>
+          <a-button type="primary" :loading="affinityBusy" :disabled="!affinityPreview" @click="applyAffinity">确认修改</a-button>
+        </a-space>
+      </a-space>
+    </a-modal>
   </div>
 </template>
 
@@ -333,6 +403,26 @@ const getPortsText = () => {
   font-size: 17px;
   color: var(--app-text-secondary);
 }
+
+.info-label-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.inline-edit-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1677ff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inline-edit-link:hover:not(:disabled) { color: #4096ff; }
+.inline-edit-link:focus-visible { outline: 2px solid #1677ff; outline-offset: 3px; }
+.inline-edit-link:disabled { color: var(--app-text-muted); cursor: not-allowed; }
 
 .info-value {
   font-size: 17px;

@@ -8,6 +8,9 @@ import {
   getDeploymentPods,
   patchDeploymentAnnotation,
   patchDeploymentReplicas,
+  patchDeploymentPaused,
+  patchDeploymentRollingUpdate,
+  type RollingUpdateValue,
 } from '@/api/clusterController.ts'
 import AnnotationEditorDialog from '@/components/AnnotationEditorDialog.vue'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
@@ -54,6 +57,7 @@ type DeploymentDetail = API.DeploymentSpecResponse & {
   metadata?: Metadata
   spec?: {
     replicas?: number
+    paused?: boolean
     selector?: {
       matchLabels?: Record<string, string>
       matchExpressions?: Array<{ key?: string; operator?: string; values?: string[] }>
@@ -127,6 +131,18 @@ const replicaBusy = ref(false)
 const replicaPreview = ref<{
   body: { replicas: number; resourceVersion: string }
   resultReplicas: number
+} | null>(null)
+const pausedOpen = ref(false)
+const pausedBusy = ref(false)
+const pausedPreview = ref<{ body: { paused: boolean; resourceVersion: string }; result: boolean } | null>(null)
+const rollingOpen = ref(false)
+const rollingBusy = ref(false)
+const maxSurgeInput = ref('25%')
+const maxUnavailableInput = ref('25%')
+const rollingPreview = ref<{
+  body: { maxSurge: RollingUpdateValue; maxUnavailable: RollingUpdateValue; resourceVersion: string }
+  resultSurge: RollingUpdateValue
+  resultUnavailable: RollingUpdateValue
 } | null>(null)
 const pods = ref<PodItem[]>([])
 const events = ref<EventItem[]>([])
@@ -354,6 +370,114 @@ const applyReplicas = async () => {
   }
 }
 
+const openPausedEditor = () => {
+  pausedPreview.value = null
+  pausedOpen.value = true
+}
+
+const closePausedEditor = () => { if (!pausedBusy.value) pausedOpen.value = false }
+
+const previewPaused = async () => {
+  const resourceVersion = deploymentData.value.metadata?.resourceVersion
+  if (!resourceVersion) return message.warning('资源版本缺失，请刷新后重试')
+  const body = { paused: !Boolean(deploymentData.value.spec?.paused), resourceVersion }
+  try {
+    pausedBusy.value = true
+    const response = await patchDeploymentPaused(namespace.value, deploymentName.value, body, true)
+    if (response.data.code !== 0 || !response.data.data) return
+    pausedPreview.value = { body, result: Boolean(response.data.data.spec?.paused) }
+    message.success('服务端试运行通过，尚未保存')
+  } catch (error) {
+    console.error('Deployment paused preview failed:', error)
+    message.error('试运行失败')
+  } finally { pausedBusy.value = false }
+}
+
+const applyPaused = async () => {
+  if (!pausedPreview.value) return
+  try {
+    pausedBusy.value = true
+    const response = await patchDeploymentPaused(namespace.value, deploymentName.value, pausedPreview.value.body, false)
+    if (response.data.code === 40900) { pausedPreview.value = null; pausedOpen.value = false; handleRefresh(); return }
+    if (response.data.code !== 0 || !response.data.data) return
+    pausedOpen.value = false
+    message.success('发布状态已更新')
+    handleRefresh()
+  } catch (error) {
+    console.error('Deployment paused update failed:', error)
+    message.error('更新失败')
+  } finally { pausedBusy.value = false }
+}
+
+const displayRollingValue = (value: unknown, fallback: RollingUpdateValue) =>
+  typeof value === 'number' || typeof value === 'string' ? String(value) : String(fallback)
+
+const openRollingEditor = () => {
+  maxSurgeInput.value = displayRollingValue(deploymentData.value.spec?.strategy?.rollingUpdate?.maxSurge, '25%')
+  maxUnavailableInput.value = displayRollingValue(deploymentData.value.spec?.strategy?.rollingUpdate?.maxUnavailable, '25%')
+  rollingPreview.value = null
+  rollingOpen.value = true
+}
+
+const closeRollingEditor = () => { if (!rollingBusy.value) rollingOpen.value = false }
+watch([maxSurgeInput, maxUnavailableInput], () => { rollingPreview.value = null })
+
+const parseRollingValue = (input: string): RollingUpdateValue | null => {
+  const value = input.trim()
+  if (/^\d+$/.test(value)) {
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) ? parsed : null
+  }
+  if (/^\d+%$/.test(value)) return value
+  return null
+}
+
+const previewRolling = async () => {
+  const resourceVersion = deploymentData.value.metadata?.resourceVersion
+  const maxSurge = parseRollingValue(maxSurgeInput.value)
+  const maxUnavailable = parseRollingValue(maxUnavailableInput.value)
+  if (!resourceVersion || maxSurge === null || maxUnavailable === null) {
+    message.warning('请输入非负整数或百分比，例如 1 或 25%')
+    return
+  }
+  if ((maxSurge === 0 || maxSurge === '0%') && (maxUnavailable === 0 || maxUnavailable === '0%')) {
+    message.warning('两个参数不能同时为 0')
+    return
+  }
+  const body = { maxSurge, maxUnavailable, resourceVersion }
+  try {
+    rollingBusy.value = true
+    const response = await patchDeploymentRollingUpdate(namespace.value, deploymentName.value, body, true)
+    if (response.data.code !== 0 || !response.data.data) return
+    const result = (response.data.data.spec?.strategy as { rollingUpdate?: { maxSurge?: RollingUpdateValue; maxUnavailable?: RollingUpdateValue } })?.rollingUpdate
+    rollingPreview.value = {
+      body,
+      resultSurge: result?.maxSurge ?? maxSurge,
+      resultUnavailable: result?.maxUnavailable ?? maxUnavailable,
+    }
+    message.success('服务端试运行通过，尚未保存')
+  } catch (error) {
+    console.error('Deployment rolling update preview failed:', error)
+    message.error('试运行失败')
+  } finally { rollingBusy.value = false }
+}
+
+const applyRolling = async () => {
+  if (!rollingPreview.value) return
+  try {
+    rollingBusy.value = true
+    const response = await patchDeploymentRollingUpdate(namespace.value, deploymentName.value, rollingPreview.value.body, false)
+    if (response.data.code === 40900) { rollingPreview.value = null; rollingOpen.value = false; handleRefresh(); return }
+    if (response.data.code !== 0 || !response.data.data) return
+    rollingOpen.value = false
+    message.success('滚动更新参数已更新')
+    handleRefresh()
+  } catch (error) {
+    console.error('Deployment rolling update failed:', error)
+    message.error('更新失败')
+  } finally { rollingBusy.value = false }
+}
+
 const handleDescribe = () => {
   activeTab.value = 'yaml'
   loadYamlData()
@@ -507,8 +631,22 @@ const formatContainerPorts = (container: Container) => {
                   <span class="info-value">{{ deploymentData.metadata?.creationTimestamp || '-' }}</span>
                 </div>
                 <div class="info-item">
-                  <span class="info-label">更新策略</span>
+                  <span class="info-label-line">
+                    <span class="info-label">更新策略</span>
+                    <button v-if="!deploymentData.spec?.strategy?.type || deploymentData.spec.strategy.type === 'RollingUpdate'" type="button" class="inline-edit-link" :disabled="!deploymentData.metadata?.resourceVersion" @click="openRollingEditor">修改参数</button>
+                  </span>
                   <span class="info-value">{{ deploymentData.spec?.strategy?.type || '-' }}</span>
+                </div>
+                <div v-if="!deploymentData.spec?.strategy?.type || deploymentData.spec.strategy.type === 'RollingUpdate'" class="info-item">
+                  <span class="info-label">滚动更新参数</span>
+                  <span class="info-value">maxSurge: {{ displayRollingValue(deploymentData.spec?.strategy?.rollingUpdate?.maxSurge, '25%') }}，maxUnavailable: {{ displayRollingValue(deploymentData.spec?.strategy?.rollingUpdate?.maxUnavailable, '25%') }}</span>
+                </div>
+                <div class="info-item">
+                  <span class="info-label-line">
+                    <span class="info-label">发布状态</span>
+                    <button type="button" class="inline-edit-link" :disabled="!deploymentData.metadata?.resourceVersion" @click="openPausedEditor">{{ deploymentData.spec?.paused ? '恢复' : '暂停' }}</button>
+                  </span>
+                  <span class="info-value">{{ deploymentData.spec?.paused ? '已暂停' : '正常' }}</span>
                 </div>
                 <div class="info-item">
                   <span class="info-label-line">
@@ -765,6 +903,32 @@ const formatContainerPorts = (container: Container) => {
           <a-button :disabled="replicaBusy" @click="closeReplicaEditor">取消</a-button>
           <a-button :loading="replicaBusy" @click="previewReplicas">试运行</a-button>
           <a-button type="primary" :loading="replicaBusy" :disabled="!replicaPreview" @click="applyReplicas">确认修改</a-button>
+        </a-space>
+      </a-space>
+    </a-modal>
+    <a-modal :open="pausedOpen" :title="deploymentData.spec?.paused ? '恢复 Deployment 发布' : '暂停 Deployment 发布'" :footer="null" :mask-closable="!pausedBusy" :keyboard="!pausedBusy" :closable="!pausedBusy" @cancel="closePausedEditor">
+      <a-space direction="vertical" style="width: 100%">
+        <div>当前：{{ deploymentData.spec?.paused ? '已暂停' : '正常' }}</div>
+        <a-alert type="info" show-icon message="暂停只停止新的发布，不会停止现有 Pod。" />
+        <a-alert v-if="pausedPreview" type="success" show-icon :message="`服务端试运行通过：${deploymentData.spec?.paused ? '已暂停' : '正常'} → ${pausedPreview.result ? '已暂停' : '正常'}，尚未保存`" />
+        <a-space style="display: flex; justify-content: flex-end">
+          <a-button :disabled="pausedBusy" @click="closePausedEditor">取消</a-button>
+          <a-button :loading="pausedBusy" @click="previewPaused">试运行</a-button>
+          <a-button type="primary" :loading="pausedBusy" :disabled="!pausedPreview" @click="applyPaused">确认修改</a-button>
+        </a-space>
+      </a-space>
+    </a-modal>
+    <a-modal :open="rollingOpen" title="修改滚动更新参数" :footer="null" :mask-closable="!rollingBusy" :keyboard="!rollingBusy" :closable="!rollingBusy" @cancel="closeRollingEditor">
+      <a-space direction="vertical" style="width: 100%">
+        <div>maxSurge：允许增加的最大 Pod 数量或比例</div>
+        <a-input v-model:value="maxSurgeInput" :disabled="rollingBusy" placeholder="例如 1 或 25%" />
+        <div>maxUnavailable：允许不可用的最大 Pod 数量或比例</div>
+        <a-input v-model:value="maxUnavailableInput" :disabled="rollingBusy" placeholder="例如 0 或 25%" />
+        <a-alert v-if="rollingPreview" type="success" show-icon :message="`服务端试运行通过：maxSurge ${displayRollingValue(deploymentData.spec?.strategy?.rollingUpdate?.maxSurge, '25%')} → ${rollingPreview.resultSurge}；maxUnavailable ${displayRollingValue(deploymentData.spec?.strategy?.rollingUpdate?.maxUnavailable, '25%')} → ${rollingPreview.resultUnavailable}，尚未保存`" />
+        <a-space style="display: flex; justify-content: flex-end">
+          <a-button :disabled="rollingBusy" @click="closeRollingEditor">取消</a-button>
+          <a-button :loading="rollingBusy" @click="previewRolling">试运行</a-button>
+          <a-button type="primary" :loading="rollingBusy" :disabled="!rollingPreview" @click="applyRolling">确认修改</a-button>
         </a-space>
       </a-space>
     </a-modal>
