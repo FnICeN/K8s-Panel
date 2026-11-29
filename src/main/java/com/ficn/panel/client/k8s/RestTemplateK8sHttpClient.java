@@ -136,6 +136,9 @@ public class RestTemplateK8sHttpClient implements K8sHttpClient {
             return new BusinessException(ErrorCode.FORBIDDEN_ERROR,
                     "No permission to access Kubernetes resource");
         }
+        if (e instanceof HttpClientErrorException.Conflict) {
+            return new BusinessException(ErrorCode.CONFLICT_ERROR);
+        }
         if (e instanceof ResourceAccessException) {
             return new BusinessException(ErrorCode.OPERATION_ERROR, "Unable to connect Kubernetes API server");
         }

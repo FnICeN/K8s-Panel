@@ -36,4 +36,9 @@ public class NodeApi {
     public String getYaml(String token, String nodeName) {
         return k8sHttpClient.getYaml(token, K8sApiPaths.node(nodeName));
     }
+
+    public NodeSpecResponse patch(String token, String nodeName, Object body, boolean dryRun) {
+        return k8sHttpClient.patchMerge(token,
+                K8sApiPaths.withDryRun(K8sApiPaths.node(nodeName), dryRun), body, NodeSpecResponse.class);
+    }
 }

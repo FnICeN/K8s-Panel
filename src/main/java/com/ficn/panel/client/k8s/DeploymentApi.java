@@ -70,4 +70,11 @@ public class DeploymentApi {
     public void delete(String token, String namespace, String deploymentName) {
         k8sHttpClient.delete(token, K8sApiPaths.deployment(namespace, deploymentName));
     }
+
+    public DeploymentSpecResponse patch(String token, String namespace, String deploymentName,
+                                         Object body, boolean dryRun) {
+        return k8sHttpClient.patchMerge(token,
+                K8sApiPaths.withDryRun(K8sApiPaths.deployment(namespace, deploymentName), dryRun),
+                body, DeploymentSpecResponse.class);
+    }
 }

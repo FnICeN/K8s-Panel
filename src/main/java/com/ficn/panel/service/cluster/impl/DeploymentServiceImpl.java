@@ -5,12 +5,14 @@ import com.ficn.panel.exception.BusinessException;
 import com.ficn.panel.exception.ErrorCode;
 import com.ficn.panel.model.dto.cluster.DeploymentSpecResponse;
 import com.ficn.panel.model.dto.cluster.K8sListResponse;
+import com.ficn.panel.model.dto.cluster.ResourcePatchRequests;
 import com.ficn.panel.model.entity.Deployment;
 import com.ficn.panel.model.entity.vo.DeploymentVO;
 import com.ficn.panel.model.entity.vo.EventVO;
 import com.ficn.panel.model.entity.vo.PodVO;
 import com.ficn.panel.parser.K8sResourceYamlParser;
 import com.ficn.panel.service.cluster.DeploymentService;
+import com.ficn.panel.service.cluster.ResourcePatchPayloads;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
@@ -131,6 +133,28 @@ public class DeploymentServiceImpl implements DeploymentService {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "deployment may not exist");
         }
         deploymentApi.delete(token, namespace, deploymentName);
+    }
+
+    @Override
+    public DeploymentSpecResponse setReplicas(String token, String namespace, String deploymentName,
+                                              ResourcePatchRequests.Replicas request, boolean dryRun) {
+        DeploymentSpecResponse result = deploymentApi.patch(token, namespace, deploymentName,
+                ResourcePatchPayloads.replicas(request), dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Deployment 不存在");
+        }
+        return result;
+    }
+
+    @Override
+    public DeploymentSpecResponse editAnnotation(String token, String namespace, String deploymentName,
+                                                  ResourcePatchRequests.Annotation request, boolean dryRun) {
+        DeploymentSpecResponse result = deploymentApi.patch(token, namespace, deploymentName,
+                ResourcePatchPayloads.annotation(request), dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Deployment 不存在");
+        }
+        return result;
     }
 
     private String getLabelSelector(DeploymentSpecResponse deployment) {

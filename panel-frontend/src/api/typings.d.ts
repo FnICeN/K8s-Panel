@@ -434,6 +434,7 @@ declare namespace API {
 
   type NodeSpec = {
     podCIDR?: string
+    unschedulable?: boolean
   }
 
   type NodeSpecResponse = {
@@ -477,6 +478,7 @@ declare namespace API {
   }
 
   type ObjectMeta = {
+    resourceVersion?: string
     name?: string
     uid?: string
     creationTimestamp?: string

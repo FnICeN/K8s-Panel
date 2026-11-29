@@ -144,6 +144,20 @@ class RestTemplateK8sHttpClientTest {
         assertThat(entity.getValue().getBody()).isEqualTo(body);
     }
 
+    @Test
+    void conflictBecomesRefreshRequiredError() {
+        when(restTemplate.exchange(any(URI.class), eq(HttpMethod.PATCH), any(HttpEntity.class), eq(Map.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict",
+                        HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> k8sHttpClient.patchMerge("token", "/api/v1/nodes/worker",
+                Map.of("spec", Map.of("unschedulable", true)), Map.class))
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.getCode()).isEqualTo(ErrorCode.CONFLICT_ERROR.getCode());
+                    assertThat(error.getMessage()).contains("刷新后重试");
+                });
+    }
+
     private static String gatekeeperBody() {
         return gatekeeperBody("SCOPE:openid Reauth TOTP DeviceAuthen");
     }

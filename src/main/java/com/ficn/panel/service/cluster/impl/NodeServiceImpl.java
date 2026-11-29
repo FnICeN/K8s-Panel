@@ -8,12 +8,14 @@ import com.ficn.panel.exception.BusinessException;
 import com.ficn.panel.exception.ErrorCode;
 import com.ficn.panel.model.dto.cluster.K8sListResponse;
 import com.ficn.panel.model.dto.cluster.NodeSpecResponse;
+import com.ficn.panel.model.dto.cluster.ResourcePatchRequests;
 import com.ficn.panel.model.entity.vo.NamespaceVO;
 import com.ficn.panel.model.entity.vo.NodeMetricsVO;
 import com.ficn.panel.model.entity.vo.NodeVO;
 import com.ficn.panel.model.entity.vo.PodVO;
 import com.ficn.panel.parser.KubernetesQuantity;
 import com.ficn.panel.service.cluster.NodeService;
+import com.ficn.panel.service.cluster.ResourcePatchPayloads;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -81,6 +83,28 @@ public class NodeServiceImpl implements NodeService {
     @Override
     public String getNodeAllSpec(String token, String nodeName) {
         return nodeApi.getYaml(token, nodeName);
+    }
+
+    @Override
+    public NodeSpecResponse setSchedulability(String token, String nodeName,
+                                              ResourcePatchRequests.Schedulability request, boolean dryRun) {
+        NodeSpecResponse result = nodeApi.patch(token, nodeName,
+                ResourcePatchPayloads.schedulability(request), dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "节点不存在");
+        }
+        return result;
+    }
+
+    @Override
+    public NodeSpecResponse editAnnotation(String token, String nodeName,
+                                           ResourcePatchRequests.Annotation request, boolean dryRun) {
+        NodeSpecResponse result = nodeApi.patch(token, nodeName,
+                ResourcePatchPayloads.annotation(request), dryRun);
+        if (result == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "节点不存在");
+        }
+        return result;
     }
 
     private K8sListResponse<NodeMetricsVO> tryMetricsApi(String token) {

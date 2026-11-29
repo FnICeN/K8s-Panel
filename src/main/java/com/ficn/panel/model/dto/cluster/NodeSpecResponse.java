@@ -15,5 +15,6 @@ public class NodeSpecResponse {
     @Data
     public static class NodeSpec {
         private String podCIDR;
+        private Boolean unschedulable;
     }
 }

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted, h, watch, computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { getNode, getNodeAll } from '@/api/clusterController.ts'
+import { getNode, getNodeAll, patchNodeAnnotation, patchNodeSchedulability } from '@/api/clusterController.ts'
+import AnnotationEditorDialog from '@/components/AnnotationEditorDialog.vue'
+import { Modal, message } from 'ant-design-vue'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
 import {
-  BgColorsOutlined,
   InfoCircleOutlined,
-  LineOutlined,
   RedoOutlined,
   StopOutlined,
 } from '@ant-design/icons-vue'
@@ -19,6 +19,8 @@ const loading = ref(true)
 const nodeData = ref<API.NodeSpecResponse>({})
 const yamlContent = ref('')
 const yamlLoading = ref(false)
+const schedulabilityBusy = ref(false)
+const annotationOpen = ref(false)
 
 const loadNodeData = async () => {
   try {
@@ -40,24 +42,49 @@ onMounted(() => {
 
 // 操作按钮处理函数
 const handleRefresh = () => {
+  yamlContent.value = ''
   loadNodeData()
-  loadYamlData()
+  if (activeTab.value === 'yaml') loadYamlData()
 }
 
 const handleDescribe = () => {
   console.log('Describe clicked')
 }
 
-const handleDrain = () => {
-  console.log('Drain clicked')
-}
-
-const handleCordon = () => {
-  console.log('Cordon clicked')
-}
-
-const handleTaint = () => {
-  console.log('Taint clicked')
+const handleCordon = async () => {
+  const resourceVersion = nodeData.value.metadata?.resourceVersion
+  if (!resourceVersion) return
+  const unschedulable = !nodeData.value.spec?.unschedulable
+  const body = { unschedulable, resourceVersion }
+  try {
+    schedulabilityBusy.value = true
+    const response = await patchNodeSchedulability(nodeName.value, body, true)
+    if (response.data.code !== 0 || !response.data.data) return
+    const previewState = response.data.data.spec?.unschedulable ? '已禁入' : '可调度'
+    Modal.confirm({
+      title: unschedulable ? '确认禁入节点' : '确认恢复节点调度',
+      content: unschedulable
+        ? `服务端试运行通过：${nodeName.value} 将变为${previewState}。禁入仅阻止常规新 Pod 调度，已有 Pod 不会迁移。`
+        : `服务端试运行通过：${nodeName.value} 将变为${previewState}。确认恢复调度？`,
+      async onOk() {
+        try {
+          const updated = await patchNodeSchedulability(nodeName.value, body, false)
+          if (updated.data.code === 40900) handleRefresh()
+          if (updated.data.code !== 0 || !updated.data.data) return
+          message.success(unschedulable ? '节点已禁入' : '节点已恢复调度')
+          handleRefresh()
+        } catch (error) {
+          console.error('Node schedulability update failed:', error)
+          message.error('节点调度状态更新失败')
+        }
+      },
+    })
+  } catch (error) {
+    console.error('Node schedulability preview failed:', error)
+    message.error('节点调度状态试运行失败')
+  } finally {
+    schedulabilityBusy.value = false
+  }
 }
 
 const getNodeStatus = (node: API.NodeSpecResponse) => {
@@ -109,9 +136,9 @@ watch(activeTab, (newTab) => {
       <div class="node-actions">
         <a-button @click="handleRefresh" :loading="loading" :icon="h(RedoOutlined)">刷新</a-button>
         <a-button @click="handleDescribe" :icon="h(InfoCircleOutlined)">描述</a-button>
-        <a-button @click="handleDrain" :icon="h(LineOutlined)">驱逐</a-button>
-        <a-button @click="handleCordon" :icon="h(StopOutlined)">禁入</a-button>
-        <a-button @click="handleTaint" :icon="h(BgColorsOutlined)">污点</a-button>
+        <a-button @click="handleCordon" :loading="schedulabilityBusy" :disabled="!nodeData.metadata?.resourceVersion" :icon="h(StopOutlined)">
+          {{ nodeData.spec?.unschedulable ? '恢复调度' : '禁入' }}
+        </a-button>
       </div>
     </div>
 
@@ -124,6 +151,10 @@ watch(activeTab, (newTab) => {
                 <a-tag :color="getNodeStatusColor(nodeData)">{{ getNodeStatus(nodeData) }}</a-tag>
                 <span class="status-label">角色:</span>
                 <span class="status-value">{{ getNodeRole(nodeData) }}</span>
+                <span class="status-label">调度:</span>
+                <a-tag :color="nodeData.spec?.unschedulable ? 'orange' : 'green'">
+                  {{ nodeData.spec?.unschedulable ? '已禁入' : '可调度' }}
+                </a-tag>
                 <span class="status-label">内部IP:</span>
                 <span class="status-value">{{
                   nodeData.status?.addresses?.find((a) => a.type === 'InternalIP')?.address
@@ -187,7 +218,10 @@ watch(activeTab, (newTab) => {
                   </div>
                 </div>
                 <div class="annotations">
-                  <h4>附注</h4>
+                  <div class="annotation-heading">
+                    <h4>附注</h4>
+                    <button type="button" class="inline-edit-link" :disabled="!nodeData.metadata?.resourceVersion" @click="annotationOpen = true">编辑</button>
+                  </div>
                   <div class="annotation-list">
                     <a-tag v-for="(value, key) in nodeData.metadata?.annotations" :key="key">
                       {{ key }}: {{ value }}
@@ -288,6 +322,13 @@ watch(activeTab, (newTab) => {
         </a-tab-pane>
       </a-tabs>
     </a-spin>
+    <AnnotationEditorDialog
+      v-model:open="annotationOpen"
+      :annotations="nodeData.metadata?.annotations"
+      :resource-version="nodeData.metadata?.resourceVersion"
+      :patch="(body, dryRun) => patchNodeAnnotation(nodeName, body, dryRun)"
+      @updated="handleRefresh"
+    />
   </div>
 </template>
 
@@ -381,6 +422,41 @@ watch(activeTab, (newTab) => {
   margin-bottom: 12px;
   font-size: 17px;
   font-weight: 600;
+}
+
+.annotation-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.annotation-heading h4 {
+  margin-bottom: 0;
+}
+
+.inline-edit-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1677ff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inline-edit-link:hover:not(:disabled) {
+  color: #4096ff;
+}
+
+.inline-edit-link:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 3px;
+}
+
+.inline-edit-link:disabled {
+  color: var(--app-text-muted);
+  cursor: not-allowed;
 }
 
 .label-list,

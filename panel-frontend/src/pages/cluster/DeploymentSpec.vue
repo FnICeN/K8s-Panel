@@ -6,7 +6,10 @@ import {
   getDeploymentEvents,
   getDeploymentLog,
   getDeploymentPods,
+  patchDeploymentAnnotation,
+  patchDeploymentReplicas,
 } from '@/api/clusterController.ts'
+import AnnotationEditorDialog from '@/components/AnnotationEditorDialog.vue'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
 import {
   DeleteOutlined,
@@ -117,6 +120,14 @@ const eventsLoading = ref(false)
 const logsLoading = ref(false)
 const deploymentData = ref<DeploymentDetail>({})
 const yamlContent = ref('')
+const annotationOpen = ref(false)
+const replicaOpen = ref(false)
+const replicaValue = ref<number | null>(null)
+const replicaBusy = ref(false)
+const replicaPreview = ref<{
+  body: { replicas: number; resourceVersion: string }
+  resultReplicas: number
+} | null>(null)
 const pods = ref<PodItem[]>([])
 const events = ref<EventItem[]>([])
 const selectedPodName = ref<string>()
@@ -280,6 +291,69 @@ const handleRefresh = () => {
   if (activeTab.value === 'events') loadEvents()
 }
 
+const openReplicaEditor = () => {
+  replicaValue.value = deploymentData.value.spec?.replicas ?? 1
+  replicaPreview.value = null
+  replicaOpen.value = true
+}
+
+const closeReplicaEditor = () => {
+  if (!replicaBusy.value) replicaOpen.value = false
+}
+
+watch(replicaValue, () => { replicaPreview.value = null })
+
+const previewReplicas = async () => {
+  const resourceVersion = deploymentData.value.metadata?.resourceVersion
+  const replicas = replicaValue.value
+  if (!resourceVersion || replicas === null || !Number.isInteger(replicas) || replicas < 0) {
+    message.warning('副本数必须是非负整数')
+    return
+  }
+  const body = { replicas, resourceVersion }
+  try {
+    replicaBusy.value = true
+    const response = await patchDeploymentReplicas(namespace.value, deploymentName.value, body, true)
+    if (response.data.code !== 0 || !response.data.data) return
+    replicaPreview.value = {
+      body,
+      resultReplicas: response.data.data.spec?.replicas ?? replicas,
+    }
+    message.success('服务端试运行通过，尚未修改副本数')
+  } catch (error) {
+    console.error('Deployment replicas preview failed:', error)
+    message.error('副本数试运行失败')
+  } finally {
+    replicaBusy.value = false
+  }
+}
+
+const applyReplicas = async () => {
+  if (!replicaPreview.value) return
+  try {
+    replicaBusy.value = true
+    const response = await patchDeploymentReplicas(
+      namespace.value, deploymentName.value, replicaPreview.value.body, false,
+    )
+    if (response.data.code !== 0 || !response.data.data) {
+      if (response.data.code === 40900) {
+        replicaPreview.value = null
+        replicaOpen.value = false
+        handleRefresh()
+      }
+      return
+    }
+    replicaOpen.value = false
+    message.success('副本数已更新')
+    handleRefresh()
+  } catch (error) {
+    console.error('Deployment replicas update failed:', error)
+    message.error('副本数更新失败')
+  } finally {
+    replicaBusy.value = false
+  }
+}
+
 const handleDescribe = () => {
   activeTab.value = 'yaml'
   loadYamlData()
@@ -437,7 +511,10 @@ const formatContainerPorts = (container: Container) => {
                   <span class="info-value">{{ deploymentData.spec?.strategy?.type || '-' }}</span>
                 </div>
                 <div class="info-item">
-                  <span class="info-label">副本数</span>
+                  <span class="info-label-line">
+                    <span class="info-label">副本数</span>
+                    <button type="button" class="inline-edit-link" :disabled="!deploymentData.metadata?.resourceVersion" @click="openReplicaEditor">修改</button>
+                  </span>
                   <span class="info-value">{{ deploymentData.spec?.replicas ?? '-' }}</span>
                 </div>
                 <div class="info-item">
@@ -450,7 +527,10 @@ const formatContainerPorts = (container: Container) => {
                   </span>
                 </div>
                 <div class="info-item info-wide">
-                  <span class="info-label">注解</span>
+                  <span class="info-label-line">
+                    <span class="info-label">注解</span>
+                    <button type="button" class="inline-edit-link" :disabled="!deploymentData.metadata?.resourceVersion" @click="annotationOpen = true">编辑</button>
+                  </span>
                   <span class="info-value tag-list">
                     <a-tag
                       v-for="(value, key) in deploymentData.metadata?.annotations"
@@ -675,6 +755,26 @@ const formatContainerPorts = (container: Container) => {
         </a-tab-pane>
       </a-tabs>
     </a-spin>
+    <a-modal :open="replicaOpen" title="修改 Deployment 副本数" :footer="null" :mask-closable="!replicaBusy" :keyboard="!replicaBusy" :closable="!replicaBusy" @cancel="closeReplicaEditor">
+      <a-space direction="vertical" style="width: 100%">
+        <div>当前副本数：{{ deploymentData.spec?.replicas ?? '-' }}</div>
+        <a-input-number v-model:value="replicaValue" :min="0" :precision="0" :disabled="replicaBusy" style="width: 100%" />
+        <a-alert type="warning" show-icon message="若此 Deployment 由 HPA 管理，手动设置的副本数可能被自动覆盖。" />
+        <a-alert v-if="replicaPreview" type="success" show-icon :message="`服务端试运行通过：${deploymentData.spec?.replicas ?? '-'} → ${replicaPreview.resultReplicas}，尚未保存`" />
+        <a-space style="display: flex; justify-content: flex-end">
+          <a-button :disabled="replicaBusy" @click="closeReplicaEditor">取消</a-button>
+          <a-button :loading="replicaBusy" @click="previewReplicas">试运行</a-button>
+          <a-button type="primary" :loading="replicaBusy" :disabled="!replicaPreview" @click="applyReplicas">确认修改</a-button>
+        </a-space>
+      </a-space>
+    </a-modal>
+    <AnnotationEditorDialog
+      v-model:open="annotationOpen"
+      :annotations="deploymentData.metadata?.annotations"
+      :resource-version="deploymentData.metadata?.resourceVersion"
+      :patch="(body, dryRun) => patchDeploymentAnnotation(namespace, deploymentName, body, dryRun)"
+      @updated="handleRefresh"
+    />
   </div>
 </template>
 
@@ -743,6 +843,36 @@ const formatContainerPorts = (container: Container) => {
 .info-label {
   color: var(--app-text-secondary);
   font-size: 16px;
+}
+
+.info-label-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.inline-edit-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1677ff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inline-edit-link:hover:not(:disabled) {
+  color: #4096ff;
+}
+
+.inline-edit-link:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 3px;
+}
+
+.inline-edit-link:disabled {
+  color: var(--app-text-muted);
+  cursor: not-allowed;
 }
 
 .status-value,

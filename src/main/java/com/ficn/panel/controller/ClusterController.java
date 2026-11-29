@@ -200,6 +200,30 @@ public class ClusterController {
         return ResultUtils.success(nodeSpec);
     }
 
+    @PatchMapping(value = "/nodes/{node_name}/schedulability", produces = "application/json")
+    @Operation(summary = "设置节点禁入或恢复调度")
+    public BaseResponse<NodeSpecResponse> setNodeSchedulability(
+            @PathVariable("node_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.Schedulability body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(nodeService.setSchedulability(user.getIdToken(), name, body, dryRun));
+    }
+
+    @PatchMapping(value = "/nodes/{node_name}/annotations", produces = "application/json")
+    @Operation(summary = "新增、修改或删除节点的指定注解")
+    public BaseResponse<NodeSpecResponse> editNodeAnnotation(
+            @PathVariable("node_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.Annotation body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(nodeService.editAnnotation(user.getIdToken(), name, body, dryRun));
+    }
+
     @GetMapping(value = "/nodes/{node_name}/all", produces = "application/json")
     @Operation(summary = "获取某个节点全部信息，yaml形式")
     public BaseResponse<String> getNodeAll(@PathVariable("node_name") String name, HttpServletRequest request) {
@@ -345,6 +369,30 @@ public class ClusterController {
         DeploymentSpecResponse deployment = deploymentService.getDeployment(user.getIdToken(), namespace, name);
         ThrowUtils.throwIf(deployment == null, ErrorCode.NOT_FOUND_ERROR, "获取deployment详情失败，deployment可能不存在");
         return ResultUtils.success(deployment);
+    }
+
+    @PatchMapping(value = "/deployments/{namespace}/{deployment_name}/replicas", produces = "application/json")
+    @Operation(summary = "设置 Deployment 期望副本数")
+    public BaseResponse<DeploymentSpecResponse> setDeploymentReplicas(
+            @PathVariable String namespace, @PathVariable("deployment_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.Replicas body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(deploymentService.setReplicas(user.getIdToken(), namespace, name, body, dryRun));
+    }
+
+    @PatchMapping(value = "/deployments/{namespace}/{deployment_name}/annotations", produces = "application/json")
+    @Operation(summary = "新增、修改或删除 Deployment 的指定注解")
+    public BaseResponse<DeploymentSpecResponse> editDeploymentAnnotation(
+            @PathVariable String namespace, @PathVariable("deployment_name") String name,
+            @RequestBody(required = false) ResourcePatchRequests.Annotation body,
+            @RequestParam(value = "dryRun", defaultValue = "true") boolean dryRun,
+            HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        return ResultUtils.success(deploymentService.editAnnotation(user.getIdToken(), namespace, name, body, dryRun));
     }
 
     @GetMapping(value="/deployments/{namespace}/{deployment_name}/all", produces = "application/json")

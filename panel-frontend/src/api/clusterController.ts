@@ -2,6 +2,55 @@
 /* eslint-disable */
 import request from '@/request'
 
+export type AnnotationPatchRequest = {
+  key: string
+  value?: string
+  remove?: boolean
+  resourceVersion: string
+}
+
+export async function patchNodeSchedulability(
+  name: string,
+  body: { unschedulable: boolean; resourceVersion: string },
+  dryRun = true,
+) {
+  return request<{ code?: number; data?: API.NodeSpecResponse }>(
+    `/cluster/nodes/${encodeURIComponent(name)}/schedulability`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
+export async function patchNodeAnnotation(name: string, body: AnnotationPatchRequest, dryRun = true) {
+  return request<{ code?: number; data?: API.NodeSpecResponse }>(
+    `/cluster/nodes/${encodeURIComponent(name)}/annotations`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
+export async function patchDeploymentReplicas(
+  namespace: string,
+  name: string,
+  body: { replicas: number; resourceVersion: string },
+  dryRun = true,
+) {
+  return request<{ code?: number; data?: API.DeploymentSpecResponse }>(
+    `/cluster/deployments/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/replicas`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
+export async function patchDeploymentAnnotation(
+  namespace: string,
+  name: string,
+  body: AnnotationPatchRequest,
+  dryRun = true,
+) {
+  return request<{ code?: number; data?: API.DeploymentSpecResponse }>(
+    `/cluster/deployments/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/annotations`,
+    { method: 'PATCH', data: body, params: { dryRun } },
+  )
+}
+
 /** Merge Patch Pod 的 ephemeralcontainers 子资源 */
 export async function patchPodEphemeralContainers(
   params: { namespace: string; pod_name: string; dryRun?: boolean },

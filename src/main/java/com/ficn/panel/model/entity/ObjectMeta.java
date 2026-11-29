@@ -8,6 +8,7 @@ import java.util.Map;
 public class ObjectMeta {
     private String name;
     private String uid;
+    private String resourceVersion;
     private String creationTimestamp;
     private String namespace;
     private Map<String, String> labels;
