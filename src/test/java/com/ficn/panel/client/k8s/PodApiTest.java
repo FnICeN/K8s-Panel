@@ -9,6 +9,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PodApiTest {
+    @Test
+    void deleteTargetsOnlyTheNamedPod() {
+        K8sHttpClient client = mock(K8sHttpClient.class);
+
+        new PodApi(client).delete("token", "demo", "web-1");
+
+        verify(client, only()).delete("token", "/api/v1/namespaces/demo/pods/web-1");
+    }
+
 
     @Test
     void getLogMakesOneDirectKubernetesRequest() {

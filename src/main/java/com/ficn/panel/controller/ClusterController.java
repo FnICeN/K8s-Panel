@@ -293,6 +293,17 @@ public class ClusterController {
         return ResultUtils.success(pod);
     }
 
+    @DeleteMapping(value = "/pods/{namespace}/{pod_name}", produces = "application/json")
+    @Operation(summary = "删除指定 Pod，受控制器管理的 Pod 可由控制器重新创建")
+    public BaseResponse<Boolean> deletePod(@PathVariable("namespace") String namespace,
+                                           @PathVariable("pod_name") String name,
+                                           HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        podService.deletePod(user.getIdToken(), namespace, name);
+        return ResultUtils.success(true);
+    }
+
     @GetMapping(value="/pods/{namespace}/{pod_name}/all", produces = "application/json")
     @Operation(summary = "获取某个pod全部信息，yaml形式")
     public BaseResponse<String> getPodAll(@PathVariable("namespace") String namespace, @PathVariable("pod_name") String name, HttpServletRequest request) {

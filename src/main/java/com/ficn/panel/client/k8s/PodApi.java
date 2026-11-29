@@ -45,6 +45,10 @@ public class PodApi {
         return k8sHttpClient.getText(token, K8sApiPaths.podLog(namespace, podName, container, tailLines));
     }
 
+    public void delete(String token, String namespace, String podName) {
+        k8sHttpClient.delete(token, K8sApiPaths.pod(namespace, podName));
+    }
+
     @SuppressWarnings("unchecked")
     public Map<String, Object> patchEphemeralContainers(String token, String namespace, String podName,
                                                          Object patch, boolean dryRun) {

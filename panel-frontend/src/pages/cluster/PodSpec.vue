@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, onMounted, h, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { getPod, getPodAll, getPodLog, patchPodEphemeralContainers } from '@/api/clusterController.ts'
+import { useRoute, useRouter } from 'vue-router'
+import { deletePod, getPod, getPodAll, getPodLog, patchPodEphemeralContainers } from '@/api/clusterController.ts'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
-import { RedoOutlined } from '@ant-design/icons-vue'
+import { DeleteOutlined, RedoOutlined } from '@ant-design/icons-vue'
 import { message, Modal } from 'ant-design-vue'
 
 const route = useRoute()
+const router = useRouter()
 const namespace = ref(route.params.namespace as string)
 const podName = ref(route.params.name as string)
 const activeTab = ref('overview')
@@ -17,6 +18,7 @@ const yamlLoading = ref(false)
 const logsLoading = ref(false)
 const logs = ref('')
 const selectedContainer = ref<string>()
+const deleting = ref(false)
 const patchContent = ref(JSON.stringify({
   spec: {
     ephemeralContainers: [{
@@ -154,6 +156,30 @@ const handleRefresh = () => {
   if (activeTab.value === 'logs') loadLogs()
 }
 
+const handleDelete = () => {
+  Modal.confirm({
+    title: '删除 Pod',
+    content: `确认删除 ${namespace.value}/${podName.value} 吗？受控制器管理的 Pod 可能被重新创建；独立 Pod 将保持删除。`,
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        deleting.value = true
+        const response = await deletePod({ namespace: namespace.value, pod_name: podName.value })
+        if (response.data.code !== 0) return
+        message.success('Pod 删除请求已提交')
+        await router.push({ path: '/pods', query: { namespace: namespace.value } })
+      } catch (error) {
+        console.error('Failed to delete Pod:', error)
+        message.error('删除 Pod 失败')
+      } finally {
+        deleting.value = false
+      }
+    },
+  })
+}
+
 const getPodStatusColor = (pod: API.PodSpecResponse) => {
   const phase = pod.status?.phase
   switch (phase) {
@@ -191,6 +217,7 @@ const getRestartCount = (pod: API.PodSpecResponse) => {
       <h2>{{ podName }}</h2>
       <div class="pod-actions">
         <a-button @click="handleRefresh" :loading="loading" :icon="h(RedoOutlined)">刷新</a-button>
+        <a-button danger type="primary" :loading="deleting" :icon="h(DeleteOutlined)" @click="handleDelete">删除</a-button>
       </div>
     </div>
 

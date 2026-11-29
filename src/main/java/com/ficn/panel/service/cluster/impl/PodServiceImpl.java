@@ -57,6 +57,14 @@ public class PodServiceImpl implements PodService {
     }
 
     @Override
+    public void deletePod(String token, String namespace, String podName) {
+        if (podApi.get(token, namespace, podName) == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Pod 不存在");
+        }
+        podApi.delete(token, namespace, podName);
+    }
+
+    @Override
     public PodEphemeralContainersPatchResponse patchEphemeralContainers(String token, String namespace,
             String podName, Map<String, Object> patch, boolean dryRun) {
         if (patch == null || patch.size() != 1 || !(patch.get("spec") instanceof Map<?, ?> spec)

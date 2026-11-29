@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.only;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,6 +32,24 @@ class PodServiceImplTest {
     void setUp() {
         podService = new PodServiceImpl();
         ReflectionTestUtils.setField(podService, "podApi", podApi);
+    }
+
+    @Test
+    void deletePodDelegatesSinglePodDeletionWithoutChangingDeployment() {
+        when(podApi.get("token", "demo", "web-1")).thenReturn(new PodSpecResponse());
+
+        podService.deletePod("token", "demo", "web-1");
+
+        verify(podApi).get("token", "demo", "web-1");
+        verify(podApi).delete("token", "demo", "web-1");
+    }
+
+    @Test
+    void deletePodRejectsMissingPod() {
+        assertThatThrownBy(() -> podService.deletePod("token", "demo", "missing"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Pod 不存在");
+        verify(podApi, only()).get("token", "demo", "missing");
     }
 
     @Test

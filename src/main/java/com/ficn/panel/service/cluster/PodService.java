@@ -20,6 +20,8 @@ public interface PodService {
 
     String getPodLog(String token, String namespace, String podName, String container, Integer tailLines);
 
+    void deletePod(String token, String namespace, String podName);
+
     PodEphemeralContainersPatchResponse patchEphemeralContainers(String token, String namespace,
             String podName, Map<String, Object> patch, boolean dryRun);
 }

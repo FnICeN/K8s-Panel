@@ -336,6 +336,14 @@ export async function getPod(
   })
 }
 
+/** 删除指定 Pod DELETE /cluster/pods/{namespace}/{pod_name} */
+export async function deletePod(params: { namespace: string; pod_name: string }) {
+  return request<API.BaseResponseBoolean>(
+    `/cluster/pods/${encodeURIComponent(params.namespace)}/${encodeURIComponent(params.pod_name)}`,
+    { method: 'DELETE' },
+  )
+}
+
 /** 获取某个pod全部信息，yaml形式 GET /cluster/pods/${param0}/${param1}/all */
 export async function getPodAll(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
