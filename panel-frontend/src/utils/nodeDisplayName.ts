@@ -9,7 +9,13 @@ const NODE_DISPLAY_NAME_MAP: Record<string, string> = {
   worker3: '服务网关节点',
   worker4: '身份认证与监控节点',
   worker8: '备份节点',
+  tnode1: '原理样机1',
+  tnode2: '原理样机2',
+  tnode3: '原理样机3',
+  tnode4: '原理样机4',
 }
+
+const PROTOTYPE_NODE_NAMES = new Set(['tnode1', 'tnode2', 'tnode3', 'tnode4'])
 
 export function getNodeDisplayName(nodeName?: string | null): string {
   if (!nodeName) return '-'
@@ -18,4 +24,8 @@ export function getNodeDisplayName(nodeName?: string | null): string {
 
 export function isSimKubeVirtualNode(nodeName?: string | null): boolean {
   return !!nodeName && nodeName.startsWith('sk-virtual-')
+}
+
+export function isPrototypeNode(nodeName?: string | null): boolean {
+  return !!nodeName && PROTOTYPE_NODE_NAMES.has(nodeName)
 }

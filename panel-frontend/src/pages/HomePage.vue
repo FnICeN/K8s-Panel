@@ -27,11 +27,13 @@
         <ellipse class="orbit orbit-high" cx="500" cy="330" rx="455" ry="286" />
         <ellipse class="orbit orbit-medium" cx="500" cy="340" rx="365" ry="218" />
         <ellipse class="orbit-flow" cx="500" cy="340" rx="365" ry="218" />
+        <ellipse class="orbit orbit-prototype" cx="500" cy="310" rx="290" ry="156" />
+        <ellipse class="orbit-flow orbit-flow-prototype" cx="500" cy="310" rx="290" ry="156" />
       </svg>
 
       <div class="earth-caption">
         <span>SPACE · CLOUD · SECURITY</span>
-        <strong>云网资源核心</strong>
+        <strong>天基云网</strong>
       </div>
 
       <component
@@ -127,7 +129,7 @@ import { useRouter } from 'vue-router'
 import { getNodeMetrics, getNodes } from '@/api/clusterController'
 import earthImage from '@/assets/space-earth-background.png'
 
-type OrbitLevel = 'medium' | 'high'
+type OrbitLevel = 'medium' | 'high' | 'prototype'
 
 interface SatelliteDefinition {
   nodeName: string
@@ -221,7 +223,7 @@ const satellites: SatelliteDefinition[] = [
     displayName: '协同计算节点',
     orbit: 'medium',
     x: 66,
-    y: 73,
+    y: 83,
     delay: -2.8,
   },
   {
@@ -255,6 +257,39 @@ const satellites: SatelliteDefinition[] = [
     x: 25,
     y: 30,
     delay: -6,
+  },
+  // 原理样机节点：独立内圈轨道，左右各两颗（坐标位于 orbit-prototype 椭圆上）
+  {
+    nodeName: 'tnode1',
+    displayName: '协同计算节点',
+    orbit: 'prototype',
+    x: 26.3,
+    y: 45,
+    delay: -0.6,
+  },
+  {
+    nodeName: 'tnode2',
+    displayName: '协同计算节点',
+    orbit: 'prototype',
+    x: 73.7,
+    y: 45,
+    delay: -1.8,
+  },
+  {
+    nodeName: 'tnode3',
+    displayName: '协同计算节点',
+    orbit: 'prototype',
+    x: 73.7,
+    y: 62.9,
+    delay: -3,
+  },
+  {
+    nodeName: 'tnode4',
+    displayName: '协同计算节点',
+    orbit: 'prototype',
+    x: 26.3,
+    y: 62.9,
+    delay: -4.2,
   },
 ]
 
@@ -607,6 +642,20 @@ onBeforeUnmount(() => {
   stroke-dasharray: 3 7;
 }
 
+.orbit-prototype {
+  stroke: rgba(104, 255, 196, 0.5);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 7;
+}
+
+.orbit-flow-prototype {
+  stroke: rgba(104, 255, 196, 0.75);
+  stroke-dasharray: 60 520;
+  animation-direction: reverse;
+  animation-duration: 14s;
+  filter: drop-shadow(0 0 5px rgba(80, 255, 190, 0.6));
+}
+
 .orbit-flow {
   fill: none;
   stroke: rgba(106, 232, 255, 0.72);
@@ -851,6 +900,18 @@ onBeforeUnmount(() => {
   border-color: rgba(255, 191, 76, 0.32);
 }
 
+.satellite-prototype .satellite-label {
+  color: #a6ffd8;
+}
+
+.satellite-prototype .satellite-model {
+  filter: drop-shadow(0 0 7px rgba(80, 255, 190, 0.6));
+}
+
+.satellite-prototype::before {
+  border-color: rgba(80, 255, 190, 0.3);
+}
+
 .satellite-decorative {
   z-index: 9;
   width: 176px;
@@ -865,10 +926,10 @@ onBeforeUnmount(() => {
 .resource-panel {
   position: absolute;
   z-index: 15;
-  right: 34px;
-  bottom: 34px;
-  width: min(480px, calc(100% - 68px));
-  padding: 18px 19px 15px;
+  right: 28px;
+  bottom: 28px;
+  width: min(392px, calc(100% - 56px));
+  padding: 14px 16px 12px;
   border: 1px solid rgba(120, 220, 255, 0.42);
   border-radius: 6px;
   background:
@@ -907,30 +968,30 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 17px;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 
 .panel-heading h2 {
   margin: 0 0 1px;
   color: #f0fbff;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
 }
 
 .panel-heading p {
   margin: 0;
   color: rgba(176, 214, 228, 0.72);
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .panel-status {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: 2px;
   color: rgba(190, 222, 231, 0.68);
-  font-size: 16px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -952,7 +1013,7 @@ onBeforeUnmount(() => {
 }
 
 .metric-block + .metric-block {
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .metric-title,
@@ -964,12 +1025,12 @@ onBeforeUnmount(() => {
 
 .metric-title {
   color: rgba(194, 224, 234, 0.72);
-  font-size: 17px;
+  font-size: 14px;
 }
 
 .metric-title strong {
   color: #dff9ff;
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -997,21 +1058,21 @@ onBeforeUnmount(() => {
 
 .metric-foot {
   color: rgba(145, 190, 205, 0.46);
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .panel-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 16px;
-  padding-top: 11px;
+  margin-top: 12px;
+  padding-top: 9px;
   border-top: 1px solid rgba(94, 190, 216, 0.12);
 }
 
 .panel-footer span {
   color: rgba(140, 183, 197, 0.38);
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .panel-footer button {
@@ -1019,7 +1080,7 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   color: #55daf1;
-  font-size: 16px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -1126,7 +1187,7 @@ onBeforeUnmount(() => {
   }
 
   .resource-panel {
-    width: 400px;
+    width: 340px;
   }
 
   .orbit-legend {

@@ -155,6 +155,7 @@ import {
   DatabaseOutlined,
   DashboardOutlined,
   FundOutlined,
+  LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons-vue'
@@ -229,6 +230,7 @@ const items: ItemType[] = reactive([
   getItem('云网监控仪表盘', '/dashboard', () => h(FundOutlined)),
   getItem('审计告警', '/audit-alerts', () => h(BellOutlined)),
   getItem('监控告警', '/monitor', () => h(DashboardOutlined)),
+  getItem('流量监控', '/traffic', () => h(LineChartOutlined)),
 ])
 
 const loggingOut = ref(false)
@@ -383,6 +385,8 @@ function updateBreadcrumb(path: string) {
     items.push({ title: '云网监控仪表盘', path: '/dashboard' })
   } else if (path === '/monitor') {
     items.push({ title: '监控告警', path: '/monitor' })
+  } else if (path === '/traffic') {
+    items.push({ title: '流量监控', path: '/traffic' })
   } else if (path === '/health') {
     items.push({ title: '天基云网管理', path: '/health' })
   }
