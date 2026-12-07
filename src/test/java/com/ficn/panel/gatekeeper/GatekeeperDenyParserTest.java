@@ -95,9 +95,28 @@ class GatekeeperDenyParserTest {
     }
 
     @Test
-    void ignoresConflictingScopesFromMultiplePolicyLines() {
+    void unionsScopesFromMultiplePolicyLines() {
+        Optional<GatekeeperReauthChallenge> result = parser.parse(forbidden(gatekeeperBody(
+                "SCOPE:openid Reauth TOTP\n[another policy] SCOPE:openid Reauth SQ TOTP DeviceAuthen")));
+
+        assertThat(result).isPresent();
+        assertThat(result.get().scope()).isEqualTo("openid Reauth TOTP SQ DeviceAuthen");
+        assertThat(result.get().authScopeEnum()).isEqualTo(AuthScopeEnum.RE_AUTH_DEVICE);
+    }
+
+    @Test
+    void unionsScopesRegardlessOfTokenCase() {
+        Optional<GatekeeperReauthChallenge> result = parser.parse(forbidden(gatekeeperBody(
+                "SCOPE:openid Reauth SQ\n[another policy] SCOPE:OPENID REAUTH sq TOTP")));
+
+        assertThat(result).isPresent();
+        assertThat(result.get().scope()).isEqualTo("openid Reauth SQ TOTP");
+    }
+
+    @Test
+    void ignoresUnionWithUnknownScope() {
         assertThat(parser.parse(forbidden(gatekeeperBody(
-                "SCOPE:openid Reauth TOTP\n[another policy] SCOPE:openid Reauth TOTP DeviceAuthen"))))
+                "SCOPE:openid Reauth TOTP\n[another policy] SCOPE:openid Reauth Unknown"))))
                 .isEmpty();
     }
 

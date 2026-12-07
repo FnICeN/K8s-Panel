@@ -101,8 +101,7 @@ public class GatekeeperDenyParser {
             return null;
         }
 
-        String matchedScope = null;
-        String matchedCanonicalScope = null;
+        Set<String> scopeTokens = new LinkedHashSet<>();
         for (String line : message.split("\\R")) {
             int scopeIndex = line.indexOf(SCOPE_MARKER);
             if (scopeIndex < 0) {
@@ -114,25 +113,17 @@ public class GatekeeperDenyParser {
                 return null;
             }
 
-            Optional<ParsedScope> parsed = parseScope(scope);
-            if (parsed.isEmpty()) {
-                // 原样返回无法识别的值，交给上层日志打出来
-                return scope;
+            for (String token : scope.split("\\s+")) {
+                scopeTokens.add(token);
             }
-            String canonicalScope = parsed.get().canonicalScope();
-            if (matchedCanonicalScope != null && !matchedCanonicalScope.equals(canonicalScope)) {
-                return null;
-            }
-            matchedScope = scope;
-            matchedCanonicalScope = canonicalScope;
         }
-        return matchedScope;
+        return scopeTokens.isEmpty() ? null : String.join(" ", scopeTokens);
     }
 
     /**
      * 解析 Gatekeeper 给出的 scope 组合：
      * openid、Reauth 必须出现，SQ / TOTP / DeviceAuth(DeviceAuthen) 可以任意组合。
-     * 返回规范化后的 scope：openid Reauth 在前，其余 scope 保持 Gatekeeper 给出的顺序。
+     * 返回规范化后的 scope：openid Reauth 在前，其余 scope 按策略首次给出的顺序去重。
      */
     private Optional<ParsedScope> parseScope(String rawScope) {
         if (!StringUtils.hasText(rawScope)) {
