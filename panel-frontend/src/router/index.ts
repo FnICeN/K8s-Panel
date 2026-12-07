@@ -101,6 +101,11 @@ const router = createRouter({
           component: () => import('../pages/MonitorConsole.vue'),
         },
         {
+          path: 'traffic',
+          name: 'traffic',
+          component: () => import('../pages/TrafficConsole.vue'),
+        },
+        {
           path: 'dashboard',
           name: 'dashboard',
           component: () => import('../pages/DashboardConsole.vue'),

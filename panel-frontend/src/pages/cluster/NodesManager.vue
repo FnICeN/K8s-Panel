@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { getNodes } from '@/api/clusterController.ts'
-import { getNodeDisplayName, isSimKubeVirtualNode } from '@/utils/nodeDisplayName.ts'
+import { getNodeDisplayName, isPrototypeNode, isSimKubeVirtualNode } from '@/utils/nodeDisplayName.ts'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 const SIMKUBE_GROUP_KEY = '__simkube-virtual-group__'
+const PROTOTYPE_GROUP_KEY = '__prototype-node-group__'
 
 type NodeTableRow = API.NodeVO & {
   isGroup?: boolean
+  groupLabel?: string
+  groupRole?: string
+  groupRoleColor?: string
   children?: NodeTableRow[]
 }
 
@@ -24,33 +28,58 @@ const loadNodes = () => {
   })
 }
 
+const sortByNodeName = (a: NodeTableRow, b: NodeTableRow) =>
+  (a.metadata?.name || '').localeCompare(b.metadata?.name || '', undefined, { numeric: true })
+
 const tableData = computed<NodeTableRow[]>(() => {
   const list = nodes.value.filter((node): node is API.NodeVO => !!node)
-  const physical: NodeTableRow[] = []
+  const rows: NodeTableRow[] = []
   const virtual: NodeTableRow[] = []
+  const prototype: NodeTableRow[] = []
+  let prototypeIndex = -1
 
   for (const node of list) {
-    if (isSimKubeVirtualNode(node.metadata?.name)) {
+    const name = node.metadata?.name
+    if (isSimKubeVirtualNode(name)) {
       virtual.push(node)
-    } else {
-      physical.push(node)
+      continue
     }
+    if (isPrototypeNode(name)) {
+      if (prototypeIndex < 0) prototypeIndex = rows.length
+      prototype.push(node)
+      continue
+    }
+    rows.push(node)
   }
 
-  virtual.sort((a, b) =>
-    (a.metadata?.name || '').localeCompare(b.metadata?.name || '', undefined, { numeric: true }),
-  )
+  prototype.sort(sortByNodeName)
+  virtual.sort(sortByNodeName)
 
-  if (virtual.length === 0) {
-    return physical
+  if (prototype.length > 0) {
+    const group: NodeTableRow = {
+      isGroup: true,
+      groupLabel: '原理样机节点',
+      groupRole: '原理样机',
+      groupRoleColor: 'cyan',
+      metadata: { name: PROTOTYPE_GROUP_KEY },
+      children: prototype,
+    }
+    if (prototypeIndex < 0) rows.push(group)
+    else rows.splice(prototypeIndex, 0, group)
   }
 
-  physical.push({
-    isGroup: true,
-    metadata: { name: SIMKUBE_GROUP_KEY },
-    children: virtual,
-  })
-  return physical
+  if (virtual.length > 0) {
+    rows.push({
+      isGroup: true,
+      groupLabel: 'SimKube虚拟节点',
+      groupRole: 'SimKube',
+      groupRoleColor: 'purple',
+      metadata: { name: SIMKUBE_GROUP_KEY },
+      children: virtual,
+    })
+  }
+
+  return rows
 })
 
 const handleNodeClick = (node: NodeTableRow) => {
@@ -93,7 +122,7 @@ const getNodeVersion = (node: NodeTableRow) => {
 type NodeMetadata = API.MetadataVO & { labels?: Record<string, any> }
 
 const getNodeRole = (node: NodeTableRow) => {
-  if (node.isGroup) return 'SimKube'
+  if (node.isGroup) return node.groupRole || '-'
   const labels = (node.metadata as NodeMetadata | undefined)?.labels
   if (labels && 'node-role.kubernetes.io/control-plane' in labels) {
     return 'control-plane'
@@ -115,7 +144,7 @@ const getRowKey = (record: NodeTableRow) => record.metadata?.name || ''
     >
       <a-table-column title="名称" data-index="metadata.name" key="name">
         <template #default="{ record }">
-          <span v-if="record.isGroup" class="group-name">SimKube虚拟节点</span>
+          <span v-if="record.isGroup" class="group-name">{{ record.groupLabel }}</span>
           <a v-else @click="handleNodeClick(record)">{{
             getNodeDisplayName(record.metadata?.name)
           }}</a>
@@ -128,7 +157,9 @@ const getRowKey = (record: NodeTableRow) => record.metadata?.name || ''
       </a-table-column>
       <a-table-column title="Roles" key="roles">
         <template #default="{ record }">
-          <a-tag :color="record.isGroup ? 'purple' : 'blue'">{{ getNodeRole(record) }}</a-tag>
+          <a-tag :color="record.isGroup ? record.groupRoleColor || 'purple' : 'blue'">{{
+            getNodeRole(record)
+          }}</a-tag>
         </template>
       </a-table-column>
       <a-table-column title="IP Address" key="ip">
