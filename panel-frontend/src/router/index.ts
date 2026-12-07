@@ -110,6 +110,11 @@ const router = createRouter({
           name: 'dashboard',
           component: () => import('../pages/DashboardConsole.vue'),
         },
+        {
+          path: 'virtual-node-sim',
+          name: 'virtualNodeSim',
+          component: () => import('../pages/VirtualNodeSimConsole.vue'),
+        },
       ],
     },
   ],
