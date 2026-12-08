@@ -65,15 +65,15 @@ class RestTemplateK8sHttpClientTest {
     }
 
     @Test
-    void postThrowsReauthExceptionForMatchingScopesFromMultiplePolicies() {
+    void postThrowsReauthExceptionWithUnionOfScopesFromMultiplePolicies() {
         when(restTemplate.exchange(any(URI.class), eq(HttpMethod.POST), any(HttpEntity.class), eq(PodSpecResponse.class)))
                 .thenThrow(forbidden(gatekeeperBody(
-                        "SCOPE:openid Reauth TOTP DeviceAuthen\n[another policy] SCOPE:openid Reauth TOTP DeviceAuthen")));
+                        "SCOPE:openid Reauth TOTP\n[another policy] SCOPE:openid Reauth SQ TOTP DeviceAuthen")));
 
         assertThatThrownBy(() -> k8sHttpClient.post("token", "/api/v1/namespaces/demo/pods",
                 Map.of("kind", "Pod"), PodSpecResponse.class))
                 .isInstanceOfSatisfying(GatekeeperReauthRequiredException.class, e -> {
-                    assertThat(e.getScope()).isEqualTo("openid Reauth TOTP DeviceAuthen");
+                    assertThat(e.getScope()).isEqualTo("openid Reauth TOTP SQ DeviceAuthen");
                     assertThat(e.getAuthScopeEnum()).isEqualTo(AuthScopeEnum.RE_AUTH_DEVICE);
                 });
     }
