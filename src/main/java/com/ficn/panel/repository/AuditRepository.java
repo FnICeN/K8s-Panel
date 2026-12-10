@@ -17,13 +17,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 审计告警数据访问：从 ClickHouse 查询 source='k8s_audit' 的事件。
+ * 审计告警数据访问：从 ClickHouse 查询 Kubernetes 审计与 OPA 事件。
  */
 @Slf4j
 @Repository
 public class AuditRepository {
 
     private static final String TABLE = "falco.events_display_i18n_distributed";
+    private static final String SOURCES = "source IN ('k8s_audit', 'opa')";
+    private static final String NAMESPACE_FILTER = " AND (namespace = {namespace:String}"
+            + " OR (source = 'opa' AND startsWith(JSONExtractString(output_fields, 'opa.target'),"
+            + " concat({namespace:String}, '/'))))";
 
     /** 统一查询的列（含 ISO 时间、毫秒时间戳） */
     private static final String COLUMNS = """
@@ -58,7 +62,7 @@ public class AuditRepository {
     public List<AuditAlertVO> listAlerts(String rule, String namespace, String priority, int limit, int offset) {
         StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS)
                 .append(" FROM ").append(TABLE)
-                .append(" WHERE source = 'k8s_audit'")
+                .append(" WHERE ").append(SOURCES)
                 .append(" AND time > now() - INTERVAL 24 HOUR");
         Map<String, Object> params = new HashMap<>();
         if (StringUtils.hasText(rule)) {
@@ -66,7 +70,7 @@ public class AuditRepository {
             params.put("rule", rule);
         }
         if (StringUtils.hasText(namespace)) {
-            sql.append(" AND namespace = {namespace:String}");
+            sql.append(NAMESPACE_FILTER);
             params.put("namespace", namespace);
         }
         if (StringUtils.hasText(priority)) {
@@ -85,7 +89,7 @@ public class AuditRepository {
                                          long startMs, long endMs, int limit, int offset,
                                          boolean includeSummary) {
         StringBuilder where = new StringBuilder(" FROM ").append(TABLE)
-                .append(" WHERE source = 'k8s_audit'")
+                .append(" WHERE ").append(SOURCES)
                 .append(" AND time >= fromUnixTimestamp64Milli({startMs:Int64})")
                 .append(" AND time < fromUnixTimestamp64Milli({endMs:Int64})");
         Map<String, Object> params = new HashMap<>();
@@ -96,7 +100,7 @@ public class AuditRepository {
             params.put("rule", rule);
         }
         if (StringUtils.hasText(namespace)) {
-            where.append(" AND namespace = {namespace:String}");
+            where.append(NAMESPACE_FILTER);
             params.put("namespace", namespace);
         }
         if (StringUtils.hasText(priority)) {
@@ -132,7 +136,7 @@ public class AuditRepository {
 
     /** 时间段报告：在数据库端统计全部记录，只取红色告警的明细。 */
     public PeriodReportData periodReportData(long startMs, long endMs) {
-        String where = " FROM " + TABLE + " WHERE source = 'k8s_audit'"
+        String where = " FROM " + TABLE + " WHERE " + SOURCES
                 + " AND time >= fromUnixTimestamp64Milli({startMs:Int64})"
                 + " AND time < fromUnixTimestamp64Milli({endMs:Int64})";
         Map<String, Object> params = Map.of("startMs", startMs, "endMs", endMs);
@@ -170,7 +174,7 @@ public class AuditRepository {
      */
     public AuditAlertVO getAlert(String uuid) {
         String sql = "SELECT " + COLUMNS + " FROM " + TABLE
-                + " WHERE source = 'k8s_audit' AND uuid = {uuid:UUID} LIMIT 1";
+                + " WHERE " + SOURCES + " AND uuid = {uuid:UUID} LIMIT 1";
         Map<String, Object> params = new HashMap<>();
         params.put("uuid", uuid);
         List<AuditAlertVO> rows = mapRows(clickHouseClient.query(sql, params));
@@ -182,7 +186,7 @@ public class AuditRepository {
      */
     public long countLast24h() {
         String sql = "SELECT count() AS cnt FROM " + TABLE
-                + " WHERE source = 'k8s_audit' AND time > now() - INTERVAL 24 HOUR";
+                + " WHERE " + SOURCES + " AND time > now() - INTERVAL 24 HOUR";
         List<Map<String, Object>> rows = clickHouseClient.query(sql, Collections.emptyMap());
         if (rows.isEmpty()) {
             return 0L;
@@ -194,7 +198,7 @@ public class AuditRepository {
      * 当前最大事件时间的原始字符串，用于初始化推送水位线；无数据返回一个极早时间。
      */
     public String maxTimeRaw() {
-        String sql = "SELECT toString(max(time)) AS m FROM " + TABLE + " WHERE source = 'k8s_audit'";
+        String sql = "SELECT toString(max(time)) AS m FROM " + TABLE + " WHERE " + SOURCES;
         List<Map<String, Object>> rows = clickHouseClient.query(sql, Collections.emptyMap());
         if (rows.isEmpty() || rows.get(0).get("m") == null) {
             return "1970-01-01 00:00:00.000000000";
@@ -211,7 +215,7 @@ public class AuditRepository {
      */
     public List<AuditAlertVO> listSince(String watermarkRaw, int limit) {
         String sql = "SELECT " + COLUMNS + " FROM " + TABLE
-                + " WHERE source = 'k8s_audit' AND time > {watermark:DateTime64(9)}"
+                + " WHERE " + SOURCES + " AND time > {watermark:DateTime64(9)}"
                 + " ORDER BY time ASC LIMIT {limit:UInt32}";
         Map<String, Object> params = new HashMap<>();
         params.put("watermark", watermarkRaw);
@@ -257,7 +261,21 @@ public class AuditRepository {
             vo.setTags(Collections.emptyList());
         }
 
-        vo.setOutputFields(parseOutputFields(row.get("output_fields")));
+        Map<String, Object> fields = parseOutputFields(row.get("output_fields"));
+        vo.setOutputFields(fields);
+        if ("opa".equals(vo.getSource())) {
+            String target = asString(fields.get("opa.target"));
+            if (StringUtils.hasText(target) && target.contains("/")) {
+                vo.setNamespace(target.substring(0, target.indexOf('/')));
+            }
+            String principal = asString(fields.get("opa.source_principal"));
+            if (StringUtils.hasText(principal)) {
+                vo.setSubjectName(principal);
+            }
+            if (StringUtils.hasText(vo.getOutput())) {
+                vo.setProblemDesc(vo.getOutput());
+            }
+        }
         return vo;
     }
 

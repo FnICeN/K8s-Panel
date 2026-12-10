@@ -264,6 +264,7 @@ public class AuditReportService {
         Map<String, Object> fields = alert.getOutputFields() == null
                 ? Map.of()
                 : alert.getOutputFields();
+        boolean opa = "opa".equals(alert.getSource());
         String verb = field(fields, "ka.verb");
         String resource = field(fields, "ka.target.resource");
         String resourceName = field(fields, "ka.target.name");
@@ -273,6 +274,7 @@ public class AuditReportService {
         context.setVariable("fontFamily", FONT_FAMILY);
         context.setVariable("reportId", "AUD-" + alert.getUuid().toUpperCase());
         context.setVariable("eventId", alert.getUuid());
+        context.setVariable("dataSource", opa ? "OPA / Envoy" : "Falco / Kubernetes Audit");
         context.setVariable("generatedAt", TIME_FORMATTER.format(Instant.now()));
         context.setVariable("rule", firstNonBlank(alert.getRuleCn(), alert.getRule()));
         context.setVariable("ruleOriginal", value(alert.getRule()));
@@ -281,10 +283,17 @@ public class AuditReportService {
         context.setVariable("eventTime", formatEventTime(alert));
         context.setVariable("subject", firstNonBlank(alert.getSubjectName(), field(fields, "ka.user.name")));
         context.setVariable("namespace", firstNonBlank(alert.getNamespace(), field(fields, "ka.target.namespace")));
-        context.setVariable("operation", joinNonBlank(" / ", verb, resource, resourceName));
-        context.setVariable("decision", field(fields, "ka.auth.decision"));
-        context.setVariable("reason", field(fields, "ka.auth.reason"));
-        context.setVariable("responseCode", field(fields, "ka.response.code"));
+        context.setVariable("operation", opa
+                ? joinNonBlank(" ", field(fields, "opa.method"), field(fields, "opa.path"))
+                        + " / " + field(fields, "opa.target")
+                : joinNonBlank(" / ", verb, resource, resourceName));
+        context.setVariable("decision", opa
+                ? ("403".equals(field(fields, "opa.code")) ? "拒绝" : "-")
+                : field(fields, "ka.auth.decision"));
+        context.setVariable("reason", opa
+                ? "OPA 策略标识：" + field(fields, "opa.marker")
+                : field(fields, "ka.auth.reason"));
+        context.setVariable("responseCode", opa ? field(fields, "opa.code") : field(fields, "ka.response.code"));
         context.setVariable("description", firstNonBlank(alert.getProblemDesc(), alert.getOutput()));
         context.setVariable("output", value(alert.getOutput()));
         context.setVariable("hostname", value(alert.getHostname()));
@@ -302,6 +311,16 @@ public class AuditReportService {
             AuditAlertVO alert,
             Map<String, Object> fields,
             String recommendation) {
+        if ("opa".equals(alert.getSource())) {
+            String action = "403".equals(field(fields, "opa.code")) ? "拒绝" : "处理";
+            return "在" + formatEventTime(alert) + "，OPA " + action + "了主体“"
+                    + firstNonBlank(alert.getSubjectName(), field(fields, "opa.source_principal"))
+                    + "”对“" + field(fields, "opa.target") + "”的请求“"
+                    + joinNonBlank(" ", field(fields, "opa.method"), field(fields, "opa.path"))
+                    + "”，HTTP 状态码为 " + field(fields, "opa.code")
+                    + "，决策 ID 为 " + field(fields, "opa.decision_id") + "。"
+                    + recommendation;
+        }
         String eventTime = formatEventTime(alert);
         String subject = firstNonBlank(alert.getSubjectName(), field(fields, "ka.user.name"));
         String namespace = firstNonBlank(alert.getNamespace(), field(fields, "ka.target.namespace"));

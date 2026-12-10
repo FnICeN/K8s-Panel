@@ -49,6 +49,16 @@ class GatekeeperDenyParserTest {
     }
 
     @Test
+    void parsesOptionalUbaWithoutOtherFactors() {
+        Optional<GatekeeperReauthChallenge> result = parser.parse(forbidden(gatekeeperBody(
+                "SCOPE:uba Reauth openid UBA")));
+
+        assertThat(result).isPresent();
+        assertThat(result.get().scope()).isEqualTo("openid Reauth UBA");
+        assertThat(result.get().authScopeEnum()).isEqualTo(AuthScopeEnum.RE_AUTH_COMMON);
+    }
+
+    @Test
     void parsesCombinedFactorScopes() {
         Optional<GatekeeperReauthChallenge> result = parser.parse(forbidden(gatekeeperBody(
                 "SCOPE:openid Reauth SQ DeviceAuth")));
@@ -82,6 +92,7 @@ class GatekeeperDenyParserTest {
     void ignoresScopeWithoutBaseTokens() {
         assertThat(parser.parse(forbidden(gatekeeperBody("SCOPE:Reauth TOTP")))).isEmpty();
         assertThat(parser.parse(forbidden(gatekeeperBody("SCOPE:openid TOTP")))).isEmpty();
+        assertThat(parser.parse(forbidden(gatekeeperBody("SCOPE:openid UBA")))).isEmpty();
     }
 
     @Test
@@ -102,6 +113,16 @@ class GatekeeperDenyParserTest {
         assertThat(result).isPresent();
         assertThat(result.get().scope()).isEqualTo("openid Reauth TOTP SQ DeviceAuthen");
         assertThat(result.get().authScopeEnum()).isEqualTo(AuthScopeEnum.RE_AUTH_DEVICE);
+    }
+
+    @Test
+    void unionsOptionalUbaFromMultiplePolicyLines() {
+        Optional<GatekeeperReauthChallenge> result = parser.parse(forbidden(gatekeeperBody(
+                "SCOPE:openid Reauth TOTP\n[another policy] SCOPE:UBA openid Reauth SQ uba")));
+
+        assertThat(result).isPresent();
+        assertThat(result.get().scope()).isEqualTo("openid Reauth UBA TOTP SQ");
+        assertThat(result.get().authScopeEnum()).isEqualTo(AuthScopeEnum.RE_AUTH_TOTP);
     }
 
     @Test

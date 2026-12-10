@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 审计告警视图对象，对应 ClickHouse falco.events_display_i18n_distributed 中 source='k8s_audit' 的行。
+ * 审计告警视图对象，对应 ClickHouse falco.events_display_i18n_distributed 中的审计事件。
  */
 @Data
 public class AuditAlertVO implements Serializable {
@@ -31,7 +31,7 @@ public class AuditAlertVO implements Serializable {
     private String priorityCn;
     /** 主机名 */
     private String hostname;
-    /** 事件源，固定 k8s_audit */
+    /** 事件源：k8s_audit 或 opa */
     private String source;
     /** 命名空间 */
     private String namespace;
@@ -43,6 +43,6 @@ public class AuditAlertVO implements Serializable {
     private String output;
     /** 标签 */
     private List<String> tags;
-    /** 原始 K8s 审计字段（ka.* 等） */
+    /** 来源事件的结构化字段（ka.* 或 opa.* 等） */
     private Map<String, Object> outputFields;
 }
