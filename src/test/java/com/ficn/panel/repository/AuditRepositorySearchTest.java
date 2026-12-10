@@ -53,12 +53,13 @@ class AuditRepositorySearchTest {
         client.count = 1;
         repository.searchAlerts("rule", "namespace", "Warning", 1000, 2000, 10, 0, true);
 
-        assertThat(client.countSql).contains("rule = {rule:String}")
+        assertThat(client.countSql).contains("positionCaseInsensitiveUTF8(rule, {rule:String}) > 0")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}")
                 .contains("JSONExtractString(output_fields, 'opa.target')")
                 .contains("toString(priority) = {priority:String}");
         assertThat(client.sql).contains("ORDER BY time DESC, uuid DESC")
-                .contains("rule = {rule:String}")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}");
         assertThat(client.params).containsEntry("rule", "rule")
                 .containsEntry("namespace", "namespace")
@@ -124,7 +125,7 @@ class AuditRepositorySearchTest {
         assertThat(client.countSql).isNull();
         assertThat(client.sql).contains("time >= fromUnixTimestamp64Milli({startMs:Int64})")
                 .contains("time < fromUnixTimestamp64Milli({endMs:Int64})")
-                .contains("rule = {rule:String}")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}")
                 .contains("toString(priority) = {priority:String}")
                 .contains("ORDER BY time DESC, uuid DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}");

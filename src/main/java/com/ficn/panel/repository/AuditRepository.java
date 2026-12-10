@@ -28,6 +28,8 @@ public class AuditRepository {
     private static final String NAMESPACE_FILTER = " AND (namespace = {namespace:String}"
             + " OR (source = 'opa' AND startsWith(JSONExtractString(output_fields, 'opa.target'),"
             + " concat({namespace:String}, '/'))))";
+    private static final String RULE_FILTER = " AND (positionCaseInsensitiveUTF8(rule, {rule:String}) > 0"
+            + " OR positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0)";
 
     /** 统一查询的列（含 ISO 时间、毫秒时间戳） */
     private static final String COLUMNS = """
@@ -66,8 +68,8 @@ public class AuditRepository {
                 .append(" AND time > now() - INTERVAL 24 HOUR");
         Map<String, Object> params = new HashMap<>();
         if (StringUtils.hasText(rule)) {
-            sql.append(" AND rule = {rule:String}");
-            params.put("rule", rule);
+            sql.append(RULE_FILTER);
+            params.put("rule", rule.trim());
         }
         if (StringUtils.hasText(namespace)) {
             sql.append(NAMESPACE_FILTER);
@@ -96,8 +98,8 @@ public class AuditRepository {
         params.put("startMs", startMs);
         params.put("endMs", endMs);
         if (StringUtils.hasText(rule)) {
-            where.append(" AND rule = {rule:String}");
-            params.put("rule", rule);
+            where.append(RULE_FILTER);
+            params.put("rule", rule.trim());
         }
         if (StringUtils.hasText(namespace)) {
             where.append(NAMESPACE_FILTER);

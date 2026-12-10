@@ -376,7 +376,7 @@ onMounted(() => {
         <div class="filter-bar">
       <a-input
         v-model:value="filters.rule"
-        placeholder="按规则名筛选"
+        placeholder="按规则名筛选（中/英文）"
         allow-clear
         style="width: 220px"
         @press-enter="searchAlerts"
