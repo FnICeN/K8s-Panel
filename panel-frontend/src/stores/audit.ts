@@ -55,7 +55,9 @@ export const useAuditStore = defineStore('audit', () => {
     } else if (getPriorityColor(alert.priority) === 'orange') {
       notification.warning({
         message: alert.ruleCn || alert.rule,
-        description: formatAuditTime(alert.timeMs, alert.time),
+        description: alert.source === 'opa'
+          ? `${formatAuditTime(alert.timeMs, alert.time)}\n${alert.output}`
+          : formatAuditTime(alert.timeMs, alert.time),
         duration: 4,
       })
     }

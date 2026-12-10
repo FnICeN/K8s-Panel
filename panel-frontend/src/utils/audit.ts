@@ -157,6 +157,23 @@ function translateResponseCode(code?: string): string {
  */
 export function buildAuditDetailRows(alert: AuditAlert): AuditDetailRow[] {
   const f = alert.outputFields ?? {}
+  if (alert.source === 'opa') {
+    const code = pick(f['opa.code'])
+    const rows: AuditDetailRow[] = [
+      { label: '规则', value: pick(alert.ruleCn) || pick(alert.rule) },
+      { label: '严重程度', value: pick(alert.priorityCn) || pick(alert.priority) },
+      { label: '发生时间', value: formatAuditTime(alert.timeMs, alert.time) },
+      { label: '来源身份', value: pick(f['opa.source_principal']) || pick(alert.subjectName) },
+      { label: '目标', value: pick(f['opa.target']) },
+      { label: '请求', value: [pick(f['opa.method']), pick(f['opa.path'])].filter(Boolean).join(' ') },
+      { label: '结果', value: code === '403' ? '拒绝 · 禁止访问（403）' : translateResponseCode(code), danger: code === '403' },
+      { label: '策略标识', value: pick(f['opa.marker']) },
+      { label: '决策 ID', value: pick(f['opa.decision_id']) },
+      { label: '请求 ID', value: pick(f['opa.request_id']) },
+      { label: '场景', value: pick(f['opa.case']) },
+    ]
+    return rows.filter((row) => row.value && row.value !== '-')
+  }
   const decision = pick(f['ka.auth.decision'])
   const verb = pick(f['ka.verb'])
   const resource = pick(f['ka.target.resource'])

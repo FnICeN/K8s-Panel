@@ -40,7 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 审计告警接口：数据源为 ClickHouse falco.events（source='k8s_audit'）。
+ * 审计告警接口：查询 ClickHouse 中的 Kubernetes 审计与 OPA 事件。
  */
 @RestController
 @RequestMapping("/audit")

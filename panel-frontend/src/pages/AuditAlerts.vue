@@ -159,6 +159,12 @@ function field(record: AuditAlert, key: string) {
   return getOutputField(record.outputFields, key)
 }
 
+function resource(record: AuditAlert) {
+  return record.source === 'opa'
+    ? field(record, 'opa.target')
+    : `${field(record, 'ka.target.resource')} / ${field(record, 'ka.target.name')}`
+}
+
 async function loadHistoryReports() {
   historyLoading.value = true
   try {
@@ -322,9 +328,9 @@ onMounted(() => {
   <div class="audit-alert-page">
     <div class="alert-hero">
       <div class="alert-hero-main">
-        <a-tag color="blue">Falco Webhook · 实时</a-tag>
+        <a-tag color="blue">Falco / OPA · 实时</a-tag>
         <h2>审计告警</h2>
-        <p>数据源：ClickHouse falco.events（source = k8s_audit）</p>
+        <p>数据源：ClickHouse · Kubernetes Audit / OPA</p>
       </div>
       <div class="latest-alert" v-if="latestAlert">
         <span>本页最新告警</span>
@@ -424,8 +430,7 @@ onMounted(() => {
       </a-table-column>
       <a-table-column title="资源" key="resource" :width="180">
         <template #default="{ record }">
-          {{ field(record, 'ka.target.resource') }} /
-          {{ field(record, 'ka.target.name') }}
+          {{ resource(record) }}
         </template>
       </a-table-column>
       <a-table-column title="操作用户" key="user" :width="260">

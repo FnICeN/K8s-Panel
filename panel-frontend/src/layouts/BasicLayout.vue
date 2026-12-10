@@ -283,6 +283,7 @@ function getAlertNamespace(alert: AuditAlert) {
 }
 
 function getAlertResource(alert: AuditAlert) {
+  if (alert.source === 'opa') return getOutputField(alert.outputFields, 'opa.target')
   return `${getOutputField(alert.outputFields, 'ka.target.resource')}/${getOutputField(alert.outputFields, 'ka.target.name')}`
 }
 

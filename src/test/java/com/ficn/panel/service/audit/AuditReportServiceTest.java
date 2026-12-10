@@ -110,6 +110,32 @@ class AuditReportServiceTest {
     }
 
     @Test
+    void rendersOpaDenialWithItsOwnRequestFields() {
+        AuditAlertVO alert = sampleAlert();
+        alert.setSource("opa");
+        alert.setRule("OPA 623 Data Access Denied");
+        alert.setRuleCn("OPA 623 Data Access Denied");
+        alert.setNamespace("kube-app");
+        alert.setSubjectName("spiffe://cluster.local/ns/acc623-readers/sa/acc623-untrusted");
+        alert.setOutput("OPA 623 访问被拒绝");
+        alert.setProblemDesc(alert.getOutput());
+        alert.setOutputFields(Map.of(
+                "opa.code", 403,
+                "opa.target", "kube-app/acc623-data",
+                "opa.method", "GET",
+                "opa.path", "/data",
+                "opa.marker", "acc623-opa-denied",
+                "opa.decision_id", "5db730b9-cae1-41c9-a915-6505507a5f0f"));
+
+        Context context = ReflectionTestUtils.invokeMethod(reportService, "buildContext", alert);
+        assertThat(context).isNotNull();
+        String html = templateEngine.process("audit-report", context);
+        assertThat(html).contains("OPA / Envoy", "GET /data / kube-app/acc623-data",
+                "OPA 策略标识：acc623-opa-denied", "OPA 拒绝了主体",
+                "5db730b9-cae1-41c9-a915-6505507a5f0f");
+    }
+
+    @Test
     void rejectsNonUuidReportPaths() {
         AuditAlertVO alert = sampleAlert();
         alert.setUuid("../../outside");
