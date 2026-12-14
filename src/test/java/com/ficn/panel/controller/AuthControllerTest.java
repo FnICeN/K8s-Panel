@@ -1,6 +1,10 @@
 package com.ficn.panel.controller;
 
 import com.ficn.panel.common.BaseResponse;
+import com.ficn.panel.exception.BusinessException;
+import com.ficn.panel.exception.ErrorCode;
+import com.ficn.panel.exception.GatekeeperReauthRequiredException;
+import com.ficn.panel.exception.GlobalExceptionHandler;
 import com.ficn.panel.model.dto.auth.DeviceCodeResponse;
 import com.ficn.panel.model.dto.auth.PollTokenResponse;
 import com.ficn.panel.model.dto.enums.AuthScopeEnum;
@@ -15,10 +19,13 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import static com.ficn.panel.constant.UserConstant.DEVICE_CODE;
 import static com.ficn.panel.constant.UserConstant.REQUIRED_AUTH_SCOPE;
 import static com.ficn.panel.constant.UserConstant.USER_LOGIN_STATE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,7 +53,8 @@ class AuthControllerTest {
         BaseResponse<DeviceCodeResponse> response = authController.getDeviceCode(session);
 
         assertThat(response.getCode()).isZero();
-        assertThat(session.getAttribute("device_code")).isEqualTo("device-code");
+        assertThat(session.getAttribute(DEVICE_CODE)).isEqualTo("device-code");
+        assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isNull();
         verify(authService).getDeviceCode(AuthScopeEnum.RE_AUTH_DEVICE);
     }
 
@@ -61,8 +69,65 @@ class AuthControllerTest {
         BaseResponse<DeviceCodeResponse> response = authController.getDeviceCode(session);
 
         assertThat(response.getCode()).isZero();
-        assertThat(session.getAttribute("device_code")).isEqualTo("device-code");
+        assertThat(session.getAttribute(DEVICE_CODE)).isEqualTo("device-code");
+        assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isNull();
         verify(authService).getDeviceCode("openid Reauth TOTP SQ");
+    }
+
+    @Test
+    void refreshingBeforeTokenExchangeStartsFirstAuthInTheSameSession() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession session = new MockHttpSession();
+        request.setSession(session);
+        session.setAttribute(USER_LOGIN_STATE, new User("old-access", "old-id"));
+        String scope = "openid Reauth TOTP SQ";
+        new GlobalExceptionHandler().gatekeeperReauthRequiredExceptionHandler(
+                new GatekeeperReauthRequiredException("SCOPE:" + scope, scope, AuthScopeEnum.RE_AUTH_TOTP),
+                request);
+
+        DeviceCodeResponse mfa = new DeviceCodeResponse();
+        mfa.setDeviceCode("mfa-device-code");
+        when(authService.getDeviceCode(scope)).thenReturn(mfa);
+        DeviceCodeResponse initial = new DeviceCodeResponse();
+        initial.setDeviceCode("initial-device-code");
+        when(authService.getDeviceCode(AuthScopeEnum.FIRST_AUTH)).thenReturn(initial);
+
+        assertThat(authController.getDeviceCode(session).getData()).isSameAs(mfa);
+        // 用户没有完成增量认证，刷新后路由守卫检查登录态并重新取码。
+        assertThat(authController.getLoginStatus(session).getData()).isFalse();
+        assertThat(authController.getDeviceCode(session).getData()).isSameAs(initial);
+        assertThat(session.getAttribute(DEVICE_CODE)).isEqualTo("initial-device-code");
+        verify(authService).getDeviceCode(scope);
+    }
+
+    @Test
+    void replacingDeviceCodeFromLegacySessionDiscardsAlreadyUsedScope() {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(DEVICE_CODE, "old-mfa-code");
+        session.setAttribute(REQUIRED_AUTH_SCOPE, "openid Reauth TOTP");
+        DeviceCodeResponse initial = new DeviceCodeResponse();
+        initial.setDeviceCode("new-initial-code");
+        when(authService.getDeviceCode(AuthScopeEnum.FIRST_AUTH)).thenReturn(initial);
+
+        assertThat(authController.getDeviceCode(session).getData()).isSameAs(initial);
+        assertThat(session.getAttribute(DEVICE_CODE)).isEqualTo("new-initial-code");
+        assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isNull();
+    }
+
+    @Test
+    void failedDeviceCodeRequestKeepsRequiredScopeForRetry() {
+        MockHttpSession session = new MockHttpSession();
+        String scope = "openid Reauth SQ";
+        session.setAttribute(REQUIRED_AUTH_SCOPE, scope);
+        DeviceCodeResponse valid = new DeviceCodeResponse();
+        valid.setDeviceCode("retry-code");
+        when(authService.getDeviceCode(scope)).thenReturn(new DeviceCodeResponse(), valid);
+
+        assertThatThrownBy(() -> authController.getDeviceCode(session)).isInstanceOf(BusinessException.class);
+        assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isEqualTo(scope);
+        assertThat(session.getAttribute(DEVICE_CODE)).isNull();
+        assertThat(authController.getDeviceCode(session).getData()).isSameAs(valid);
+        assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isNull();
     }
 
     @Test
@@ -78,18 +143,29 @@ class AuthControllerTest {
     }
 
     @Test
-    void pollTokenStoresLoginStateAndClearsRequiredAuthScope() {
+    void pollTokenWithoutDeviceCodeDoesNotContactOidc() {
+        assertThatThrownBy(() -> authController.pollToken(new MockHttpServletRequest()))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void pollTokenKeepsDeviceCodeUntilSuccessAndClearsTemporaryState() {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(REQUIRED_AUTH_SCOPE, AuthScopeEnum.RE_AUTH_DEVICE);
-        session.setAttribute("device_code", "device-code");
+        session.setAttribute(DEVICE_CODE, "device-code");
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setSession(session);
 
         PollTokenResponse pollTokenResponse = new PollTokenResponse();
         pollTokenResponse.setAccessToken("access-token");
         pollTokenResponse.setIdToken("id-token");
-        when(authService.pollToken("device-code")).thenReturn(pollTokenResponse);
+        when(authService.pollToken("device-code"))
+                .thenThrow(new BusinessException(ErrorCode.OPERATION_ERROR, "authorization_pending"))
+                .thenReturn(pollTokenResponse);
 
+        assertThatThrownBy(() -> authController.pollToken(request)).isInstanceOf(BusinessException.class);
+        assertThat(session.getAttribute(DEVICE_CODE)).isEqualTo("device-code");
         authController.pollToken(request);
 
         assertThat(session.getAttribute(USER_LOGIN_STATE))
@@ -98,5 +174,6 @@ class AuthControllerTest {
                     assertThat(user.getIdToken()).isEqualTo("id-token");
                 });
         assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isNull();
+        assertThat(session.getAttribute(DEVICE_CODE)).isNull();
     }
 }
