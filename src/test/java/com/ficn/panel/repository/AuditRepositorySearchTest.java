@@ -18,6 +18,26 @@ class AuditRepositorySearchTest {
     private final AuditRepository repository = new AuditRepository(client, new ObjectMapper());
 
     @Test
+    void startsAtSubscriptionThenUsesTheLastEventTime() {
+        repository.listFrom(1234L, 200);
+        assertThat(client.sql).contains("source IN ('k8s_audit', 'opa')")
+                .contains("time >= fromUnixTimestamp64Milli({startMs:Int64})")
+                .contains("ORDER BY time ASC, uuid ASC LIMIT {limit:UInt32}");
+        assertThat(client.params).containsEntry("startMs", 1234L).containsEntry("limit", 200);
+
+        String watermark = "2026-12-14 09:00:00.123456789";
+        repository.listSince(watermark, null, 200);
+        assertThat(client.sql).contains("time > {watermark:DateTime64(9)}");
+        assertThat(client.params).containsEntry("watermark", watermark);
+        String lastUuid = "00000000-0000-0000-0000-000000000200";
+        repository.listSince(watermark, lastUuid, 200);
+        assertThat(client.sql).contains("(time, uuid) > ({watermark:DateTime64(9)}, {lastUuid:UUID})")
+                .contains("ORDER BY time ASC, uuid ASC LIMIT {limit:UInt32}");
+        assertThat(client.params).containsEntry("watermark", watermark).containsEntry("lastUuid", lastUuid);
+        assertThat(client.queryCount).isEqualTo(3);
+    }
+
+    @Test
     void countsEntireRangeAndReturnsOnlyRequestedPage() {
         String first = "00000000-0000-0000-0000-000000000003";
         String second = "00000000-0000-0000-0000-000000000002";

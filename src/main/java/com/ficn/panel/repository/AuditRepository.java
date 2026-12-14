@@ -209,19 +209,27 @@ public class AuditRepository {
         return StringUtils.hasText(m) && !"null".equals(m) ? m : "1970-01-01 00:00:00.000000000";
     }
 
-    /**
-     * 查询水位线之后的新增告警（按时间升序），用于增量推送。
-     *
-     * @param watermarkRaw {@link #maxTimeRaw()} 或上一次推送的最大 time_raw
-     * @param limit        单次最大条数
-     */
-    public List<AuditAlertVO> listSince(String watermarkRaw, int limit) {
+    /** 首个订阅到达后，从订阅时刻开始查，保留首次调度之前的事件。 */
+    public List<AuditAlertVO> listFrom(long startMs, int limit) {
+        return listIncremental("time >= fromUnixTimestamp64Milli({startMs:Int64})",
+                Map.of("startMs", startMs, "limit", Math.max(1, limit)));
+    }
+
+    /** 与排序使用相同的复合游标，避免同一时间戳的记录被批次上限截断。 */
+    public List<AuditAlertVO> listSince(String watermarkRaw, String lastUuid, int limit) {
+        if (lastUuid == null) {
+            // 自动报告启动时只取得了历史最大时间，无需重放该时间的历史事件。
+            return listIncremental("time > {watermark:DateTime64(9)}",
+                    Map.of("watermark", watermarkRaw, "limit", Math.max(1, limit)));
+        }
+        return listIncremental("(time, uuid) > ({watermark:DateTime64(9)}, {lastUuid:UUID})",
+                Map.of("watermark", watermarkRaw, "lastUuid", lastUuid, "limit", Math.max(1, limit)));
+    }
+
+    private List<AuditAlertVO> listIncremental(String timeFilter, Map<String, Object> params) {
         String sql = "SELECT " + COLUMNS + " FROM " + TABLE
-                + " WHERE " + SOURCES + " AND time > {watermark:DateTime64(9)}"
-                + " ORDER BY time ASC LIMIT {limit:UInt32}";
-        Map<String, Object> params = new HashMap<>();
-        params.put("watermark", watermarkRaw);
-        params.put("limit", Math.max(1, limit));
+                + " WHERE " + SOURCES + " AND " + timeFilter
+                + " ORDER BY time ASC, uuid ASC LIMIT {limit:UInt32}";
         return mapRows(clickHouseClient.query(sql, params));
     }
 

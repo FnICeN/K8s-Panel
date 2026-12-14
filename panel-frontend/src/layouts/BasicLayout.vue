@@ -143,7 +143,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch, h, onMounted } from 'vue'
+import { computed, reactive, ref, watch, h, onMounted, onUnmounted, type VNode } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter, useRoute } from 'vue-router'
 import {
@@ -185,7 +185,7 @@ const uploadResourceDialogRef = ref<InstanceType<typeof UploadResourceDialog> | 
 
 // 全局登录对话框触发函数
 if (typeof window !== 'undefined') {
-  ;(window as any).showLoginDialog = () => {
+  window.showLoginDialog = () => {
     loginDialogRef.value?.show()
   }
 }
@@ -203,7 +203,7 @@ const breadcrumbItems = ref<Array<{ title: string; path?: string }>>([])
 function getItem(
   label: string,
   key: string,
-  icon?: any,
+  icon?: () => VNode,
   children?: ItemType[],
   type?: 'group',
 ): ItemType {
@@ -295,10 +295,18 @@ onMounted(() => {
   updateBreadcrumb(route.path)
   // 首次进入时路由守卫早于弹窗挂载，此处补弹登录对话框
   authStore.consumePendingLoginDialog()
-  // 加载审计告警并建立实时推送
-  auditStore.init()
-  auditStore.connect()
 })
+
+// 布局统一管理登录会话中的 SSE，子页面只订阅事件。
+watch(
+  isLoggedIn,
+  (loggedIn) => {
+    if (loggedIn) auditStore.connect()
+    else auditStore.disconnect()
+  },
+  { immediate: true },
+)
+onUnmounted(() => auditStore.disconnect())
 
 watch(
   () => route.path,
