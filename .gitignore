@@ -36,3 +36,6 @@ build/
 
 ### audit data ###
 /data/
+
+### Portable package output ###
+/dist-portable/

@@ -1,0 +1,28 @@
+# K8s Panel 便携版配置。修改后重新运行 start.bat 生效。
+# 以下地址必须能从本机访问到。
+
+oidc:
+  issuer: https://your-keycloak:31443/realms/your-realm
+  client-id: your-client-id
+  client-secret: replace-with-your-client-secret
+  scope: openid Fauth
+
+cluster:
+  cluster-url: https://your-kubernetes-api:6443
+
+clickhouse:
+  url: http://your-clickhouse:8123
+  database: falco
+  username: default
+  password:
+
+# 云网监控仪表盘（Grafana），由面板自带的 /grafana-proxy/ 反向代理后嵌入页面
+grafana:
+  scheme: http
+  host: your-grafana-host
+  port: 3000
+
+# 仅控制新增告警是否自动生成报告；预览或下载仍会按需生成 PDF。
+audit:
+  report:
+    enabled: false
