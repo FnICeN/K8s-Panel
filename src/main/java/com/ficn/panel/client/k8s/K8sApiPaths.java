@@ -67,6 +67,15 @@ final class K8sApiPaths {
         return namespacePods(namespace) + queryParam("labelSelector", labelSelector);
     }
 
+    static String nodePods(String nodeName) {
+        String name = requireText(nodeName, "nodeName");
+        if (name.indexOf(',') >= 0 || name.indexOf('=') >= 0 || name.indexOf('!') >= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR,
+                    "nodeName must not contain field selector characters");
+        }
+        return PODS + queryParam("fieldSelector", "spec.nodeName=" + name);
+    }
+
     static String podLog(String namespace, String podName, String container, Integer tailLines) {
         List<String> params = new ArrayList<>();
         if (StringUtils.hasText(container)) {

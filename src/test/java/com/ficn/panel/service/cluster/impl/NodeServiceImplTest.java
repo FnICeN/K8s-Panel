@@ -22,7 +22,11 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.only;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -90,6 +94,30 @@ class NodeServiceImplTest {
         K8sListResponse<NodeMetricsVO> metrics = nodeService.getNodeMetrics("token");
 
         assertThat(metrics.getItems()).isEmpty();
+    }
+
+    @Test
+    void getNodePodsDelegatesOneNodeScopedListWithoutExtraRequests() {
+        K8sListResponse<PodVO> expected = pods("worker2", "250m", "128Mi");
+        when(podApi.listByNode("token", "worker2")).thenReturn(expected);
+
+        K8sListResponse<PodVO> result = nodeService.getNodePods("token", "worker2");
+
+        assertThat(result).isSameAs(expected);
+        verify(podApi, only()).listByNode("token", "worker2");
+        verifyNoInteractions(nodeApi, namespaceApi);
+    }
+
+    @Test
+    void getNodePodsPropagatesRbacFailureWithoutFallback() {
+        BusinessException forbidden = new BusinessException(ErrorCode.FORBIDDEN_ERROR,
+                "No permission to access Kubernetes resource");
+        when(podApi.listByNode("token", "worker2")).thenThrow(forbidden);
+
+        assertThatThrownBy(() -> nodeService.getNodePods("token", "worker2"))
+                .isSameAs(forbidden);
+        verify(podApi, only()).listByNode("token", "worker2");
+        verifyNoInteractions(nodeApi, namespaceApi);
     }
 
     private static K8sListResponse<NodeVO> nodes(String name) {
