@@ -143,7 +143,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch, h, onMounted } from 'vue'
+import { computed, reactive, ref, watch, h, onMounted, onUnmounted, type VNode } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter, useRoute } from 'vue-router'
 import {
@@ -156,6 +156,7 @@ import {
   DashboardOutlined,
   FundOutlined,
   LineChartOutlined,
+  ClusterOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons-vue'
@@ -184,7 +185,7 @@ const uploadResourceDialogRef = ref<InstanceType<typeof UploadResourceDialog> | 
 
 // 全局登录对话框触发函数
 if (typeof window !== 'undefined') {
-  ;(window as any).showLoginDialog = () => {
+  window.showLoginDialog = () => {
     loginDialogRef.value?.show()
   }
 }
@@ -202,7 +203,7 @@ const breadcrumbItems = ref<Array<{ title: string; path?: string }>>([])
 function getItem(
   label: string,
   key: string,
-  icon?: any,
+  icon?: () => VNode,
   children?: ItemType[],
   type?: 'group',
 ): ItemType {
@@ -231,6 +232,7 @@ const items: ItemType[] = reactive([
   getItem('审计告警', '/audit-alerts', () => h(BellOutlined)),
   getItem('监控告警', '/monitor', () => h(DashboardOutlined)),
   getItem('流量监控', '/traffic', () => h(LineChartOutlined)),
+  getItem('大规模虚拟节点仿真', '/virtual-node-sim', () => h(ClusterOutlined)),
 ])
 
 const loggingOut = ref(false)
@@ -281,6 +283,7 @@ function getAlertNamespace(alert: AuditAlert) {
 }
 
 function getAlertResource(alert: AuditAlert) {
+  if (alert.source === 'opa') return getOutputField(alert.outputFields, 'opa.target')
   return `${getOutputField(alert.outputFields, 'ka.target.resource')}/${getOutputField(alert.outputFields, 'ka.target.name')}`
 }
 
@@ -292,10 +295,18 @@ onMounted(() => {
   updateBreadcrumb(route.path)
   // 首次进入时路由守卫早于弹窗挂载，此处补弹登录对话框
   authStore.consumePendingLoginDialog()
-  // 加载审计告警并建立实时推送
-  auditStore.init()
-  auditStore.connect()
 })
+
+// 布局统一管理登录会话中的 SSE，子页面只订阅事件。
+watch(
+  isLoggedIn,
+  (loggedIn) => {
+    if (loggedIn) auditStore.connect()
+    else auditStore.disconnect()
+  },
+  { immediate: true },
+)
+onUnmounted(() => auditStore.disconnect())
 
 watch(
   () => route.path,
@@ -387,6 +398,8 @@ function updateBreadcrumb(path: string) {
     items.push({ title: '监控告警', path: '/monitor' })
   } else if (path === '/traffic') {
     items.push({ title: '流量监控', path: '/traffic' })
+  } else if (path === '/virtual-node-sim') {
+    items.push({ title: '大规模虚拟节点仿真', path: '/virtual-node-sim' })
   } else if (path === '/health') {
     items.push({ title: '天基云网管理', path: '/health' })
   }

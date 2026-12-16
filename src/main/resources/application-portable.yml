@@ -1,0 +1,31 @@
+# 便携（Windows 解压即用）模式，由 start.bat 通过 --spring.profiles.active=portable 启用。
+# 与环境相关的配置（OIDC / 集群 / ClickHouse / Grafana）放在包内 config/application.yml，不在此处。
+spring:
+  autoconfigure:
+    exclude:
+      # 单机运行不需要 Redis：会话改用 Tomcat 内存会话（重启后需重新登录）
+      - org.springframework.boot.autoconfigure.session.SessionAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+  web:
+    resources:
+      # 静态资源由 PortableWebConfig 接管（含前端路由回退）
+      add-mappings: false
+
+server:
+  servlet:
+    # 前端与后端同源同端口，/api 前缀由 PortableWebConfig 统一添加
+    context-path: /
+    session:
+      timeout: 60m
+      cookie:
+        max-age: 3600
+
+# 前端静态文件目录，相对启动目录
+panel:
+  web-dir: web
+
+logging:
+  file:
+    name: logs/panel.log

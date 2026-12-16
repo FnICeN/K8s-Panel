@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 
+import static com.ficn.panel.constant.UserConstant.DEVICE_CODE;
 import static com.ficn.panel.constant.UserConstant.REQUIRED_AUTH_SCOPE;
 import static com.ficn.panel.constant.UserConstant.USER_LOGIN_STATE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,6 +20,7 @@ class GlobalExceptionHandlerTest {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(USER_LOGIN_STATE, new User("access-token", "id-token"));
+        session.setAttribute(DEVICE_CODE, "previous-device-code");
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setSession(session);
         GatekeeperReauthRequiredException exception = new GatekeeperReauthRequiredException(
@@ -35,5 +37,6 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getData().getScope()).isEqualTo("openid Reauth TOTP DeviceAuthen");
         assertThat(session.getAttribute(REQUIRED_AUTH_SCOPE)).isEqualTo("openid Reauth TOTP DeviceAuthen");
         assertThat(session.getAttribute(USER_LOGIN_STATE)).isNull();
+        assertThat(session.getAttribute(DEVICE_CODE)).isNull();
     }
 }

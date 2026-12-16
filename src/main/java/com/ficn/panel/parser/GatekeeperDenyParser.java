@@ -28,6 +28,8 @@ public class GatekeeperDenyParser {
     /** 必须出现的 scope */
     private static final String OPENID = "openid";
     private static final String REAUTH = "Reauth";
+    /** 可选的基础 scope */
+    private static final String UBA = "UBA";
     /** 可选、可自由组合的 scope */
     private static final String SQ = "SQ";
     private static final String TOTP = "TOTP";
@@ -122,8 +124,8 @@ public class GatekeeperDenyParser {
 
     /**
      * 解析 Gatekeeper 给出的 scope 组合：
-     * openid、Reauth 必须出现，SQ / TOTP / DeviceAuth(DeviceAuthen) 可以任意组合。
-     * 返回规范化后的 scope：openid Reauth 在前，其余 scope 按策略首次给出的顺序去重。
+     * openid、Reauth 必须出现，UBA 可选；SQ / TOTP / DeviceAuth(DeviceAuthen) 可以任意组合。
+     * 返回规范化后的 scope：openid Reauth 和可选 UBA 在前，其余 scope 按策略首次给出的顺序去重。
      */
     private Optional<ParsedScope> parseScope(String rawScope) {
         if (!StringUtils.hasText(rawScope)) {
@@ -132,6 +134,7 @@ public class GatekeeperDenyParser {
 
         boolean hasOpenid = false;
         boolean hasReauth = false;
+        boolean hasUba = false;
         Set<String> factors = new LinkedHashSet<>();
         for (String rawToken : rawScope.trim().split("\\s+")) {
             String token = canonicalToken(rawToken);
@@ -142,6 +145,8 @@ public class GatekeeperDenyParser {
                 hasOpenid = true;
             } else if (REAUTH.equals(token)) {
                 hasReauth = true;
+            } else if (UBA.equals(token)) {
+                hasUba = true;
             } else {
                 factors.add(token);
             }
@@ -151,6 +156,9 @@ public class GatekeeperDenyParser {
         }
 
         StringBuilder canonicalScope = new StringBuilder(OPENID).append(' ').append(REAUTH);
+        if (hasUba) {
+            canonicalScope.append(' ').append(UBA);
+        }
         for (String factor : factors) {
             canonicalScope.append(' ').append(factor);
         }
@@ -163,6 +171,9 @@ public class GatekeeperDenyParser {
         }
         if (REAUTH.equalsIgnoreCase(token)) {
             return REAUTH;
+        }
+        if (UBA.equalsIgnoreCase(token)) {
+            return UBA;
         }
         if (SQ.equalsIgnoreCase(token)) {
             return SQ;
@@ -193,7 +204,7 @@ public class GatekeeperDenyParser {
     }
 
     private String allowedTokens() {
-        return OPENID + ", " + REAUTH + " (required); any combination of "
+        return OPENID + ", " + REAUTH + " (required); " + UBA + " (optional); any combination of "
                 + SQ + ", " + TOTP + ", " + DEVICE_AUTH + " (alias " + DEVICE_AUTHEN + ")";
     }
 

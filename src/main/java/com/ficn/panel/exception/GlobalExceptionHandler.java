@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpClientErrorException;
 
+import static com.ficn.panel.constant.UserConstant.DEVICE_CODE;
 import static com.ficn.panel.constant.UserConstant.REQUIRED_AUTH_SCOPE;
 import static com.ficn.panel.constant.UserConstant.USER_LOGIN_STATE;
 
@@ -25,6 +26,7 @@ public class GlobalExceptionHandler {
         HttpSession session = request.getSession();
         // 存规范化后的 scope 字符串，可能是固定值，也可能是组合（如 openid Reauth TOTP SQ）
         session.setAttribute(REQUIRED_AUTH_SCOPE, e.getScope());
+        session.removeAttribute(DEVICE_CODE);
         session.removeAttribute(USER_LOGIN_STATE);
 
         GatekeeperReauthResponse response = new GatekeeperReauthResponse(

@@ -3,8 +3,10 @@ package com.ficn.panel.repository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ficn.panel.client.clickhouse.ClickHouseClient;
 import com.ficn.panel.model.entity.vo.AuditAlertPageVO;
+import com.ficn.panel.model.entity.vo.AuditAlertVO;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -14,6 +16,26 @@ class AuditRepositorySearchTest {
 
     private final FakeClickHouseClient client = new FakeClickHouseClient();
     private final AuditRepository repository = new AuditRepository(client, new ObjectMapper());
+
+    @Test
+    void startsAtSubscriptionThenUsesTheLastEventTime() {
+        repository.listFrom(1234L, 200);
+        assertThat(client.sql).contains("source IN ('k8s_audit', 'opa')")
+                .contains("time >= fromUnixTimestamp64Milli({startMs:Int64})")
+                .contains("ORDER BY time ASC, uuid ASC LIMIT {limit:UInt32}");
+        assertThat(client.params).containsEntry("startMs", 1234L).containsEntry("limit", 200);
+
+        String watermark = "2026-12-14 09:00:00.123456789";
+        repository.listSince(watermark, null, 200);
+        assertThat(client.sql).contains("time > {watermark:DateTime64(9)}");
+        assertThat(client.params).containsEntry("watermark", watermark);
+        String lastUuid = "00000000-0000-0000-0000-000000000200";
+        repository.listSince(watermark, lastUuid, 200);
+        assertThat(client.sql).contains("(time, uuid) > ({watermark:DateTime64(9)}, {lastUuid:UUID})")
+                .contains("ORDER BY time ASC, uuid ASC LIMIT {limit:UInt32}");
+        assertThat(client.params).containsEntry("watermark", watermark).containsEntry("lastUuid", lastUuid);
+        assertThat(client.queryCount).isEqualTo(3);
+    }
 
     @Test
     void countsEntireRangeAndReturnsOnlyRequestedPage() {
@@ -34,6 +56,7 @@ class AuditRepositorySearchTest {
         assertThat(page.items()).extracting(alert -> alert.getUuid()).containsExactly(first, second);
         assertThat(client.queryCount).isEqualTo(2);
         assertThat(client.countSql).contains("SELECT count() AS cnt")
+                .contains("source IN ('k8s_audit', 'opa')")
                 .contains("countIf(toString(priority) IN")
                 .contains("time >= fromUnixTimestamp64Milli({startMs:Int64})")
                 .contains("time < fromUnixTimestamp64Milli({endMs:Int64})");
@@ -50,15 +73,49 @@ class AuditRepositorySearchTest {
         client.count = 1;
         repository.searchAlerts("rule", "namespace", "Warning", 1000, 2000, 10, 0, true);
 
-        assertThat(client.countSql).contains("rule = {rule:String}")
+        assertThat(client.countSql).contains("positionCaseInsensitiveUTF8(rule, {rule:String}) > 0")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}")
+                .contains("JSONExtractString(output_fields, 'opa.target')")
                 .contains("toString(priority) = {priority:String}");
         assertThat(client.sql).contains("ORDER BY time DESC, uuid DESC")
-                .contains("rule = {rule:String}")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}");
         assertThat(client.params).containsEntry("rule", "rule")
                 .containsEntry("namespace", "namespace")
                 .containsEntry("priority", "Warning");
+    }
+
+    @Test
+    void mapsOpaDenialFieldsForAlertListAndNamespaceFilter() {
+        Map<String, Object> opaRow = new HashMap<>();
+        opaRow.put("uuid", "558c223b-ddbe-4e7f-8a85-4b549d6e85f0");
+        opaRow.put("time_raw", "2026-12-10 10:35:34.274000000");
+        opaRow.put("source", "opa");
+        opaRow.put("rule", "OPA 623 Data Access Denied");
+        opaRow.put("namespace", "-");
+        opaRow.put("subject_name", "-");
+        opaRow.put("problem_desc", "generic description");
+        opaRow.put("output", "OPA 623 访问被拒绝 | GET /data | HTTP 403");
+        opaRow.put("output_fields", """
+                {"opa.code":403,"opa.target":"kube-app/acc623-data",
+                 "opa.source_principal":"spiffe://cluster.local/ns/acc623-readers/sa/acc623-untrusted",
+                 "opa.decision_id":"5db730b9-cae1-41c9-a915-6505507a5f0f"}
+                """);
+        client.rows = List.of(opaRow);
+
+        AuditAlertPageVO page = repository.searchAlerts(null, "kube-app", null,
+                1000, 2000, 10, 0, false);
+
+        AuditAlertVO alert = page.items().get(0);
+        assertThat(alert.getSource()).isEqualTo("opa");
+        assertThat(alert.getNamespace()).isEqualTo("kube-app");
+        assertThat(alert.getSubjectName()).isEqualTo(
+                "spiffe://cluster.local/ns/acc623-readers/sa/acc623-untrusted");
+        assertThat(alert.getProblemDesc()).isEqualTo(alert.getOutput());
+        assertThat(alert.getOutputFields()).containsEntry("opa.code", 403);
+        assertThat(client.sql).contains("source IN ('k8s_audit', 'opa')")
+                .contains("startsWith(JSONExtractString(output_fields, 'opa.target')");
     }
 
     @Test
@@ -88,7 +145,7 @@ class AuditRepositorySearchTest {
         assertThat(client.countSql).isNull();
         assertThat(client.sql).contains("time >= fromUnixTimestamp64Milli({startMs:Int64})")
                 .contains("time < fromUnixTimestamp64Milli({endMs:Int64})")
-                .contains("rule = {rule:String}")
+                .contains("positionCaseInsensitiveUTF8(rule_cn, {rule:String}) > 0")
                 .contains("namespace = {namespace:String}")
                 .contains("toString(priority) = {priority:String}")
                 .contains("ORDER BY time DESC, uuid DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}");

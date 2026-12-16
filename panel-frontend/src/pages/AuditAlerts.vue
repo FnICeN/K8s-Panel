@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   deleteAuditReport,
@@ -8,9 +8,18 @@ import {
   getAuditPeriodReport,
   getAuditReports,
   type AuditAlert,
+  type AuditAlertSearchParams,
   type AuditReportListItem,
 } from '@/api/auditController'
 import { useAuditStore } from '@/stores/audit'
+import { useAuthStore } from '@/stores/auth'
+import {
+  emptyAlertPage,
+  liveFilter,
+  mergeAlertPages,
+  recentWindow,
+  summarizeAlerts,
+} from '@/utils/auditLive'
 import {
   buildAuditDetailRows,
   formatAuditTime,
@@ -21,23 +30,19 @@ import {
 } from '@/utils/audit'
 
 const auditStore = useAuditStore()
-const alerts = ref<AuditAlert[]>([])
+const authStore = useAuthStore()
+const results = shallowRef(emptyAlertPage())
 const loading = ref(false)
 const periodReportLoading = ref(false)
 const timeRange = ref<string[] | undefined>()
 const alertPageSize = 10
 const currentPage = ref(1)
-const alertTotal = ref(0)
-const redAlertCount = ref(0)
-const orangeAlertCount = ref(0)
-const blueAlertCount = ref(0)
-let activeSearch: {
-  start: string
-  end: string
-  rule?: string
-  namespace?: string
-  priority?: string
-} | null = null
+const liveStart = ref('')
+const pendingCount = ref(0)
+const interrupted = ref(false)
+let activeSearch: AuditAlertSearchParams | null = null
+let matches: ReturnType<typeof liveFilter> | null = null
+let paging = false
 let searchVersion = 0
 const reportLoading = ref<Record<string, boolean>>({})
 const activeTab = ref('alerts')
@@ -56,7 +61,15 @@ const filters = ref<{ rule: string; namespace: string; priority: string | undefi
 
 const priorityOptions = ['Critical', 'Error', 'Warning', 'Notice', 'Informational']
 
-const latestAlert = computed(() => alerts.value[0])
+const latestAlert = computed(() => results.value.items[0])
+const streamStatus = computed(() => {
+  if (!authStore.isLoggedIn) return '未连接'
+  if (!auditStore.snapshotStarted) return '连接中'
+  if (!liveStart.value) return '固定时段'
+  if (interrupted.value) return auditStore.connected ? '待同步' : '未连接 · 待同步'
+  if (currentPage.value > 1 || pendingCount.value) return '暂停更新'
+  return '实时'
+})
 
 function createWindow() {
   if (timeRange.value?.length === 2) {
@@ -69,27 +82,46 @@ function createWindow() {
     }
     return { start: start.toISOString(), end: end.toISOString() }
   }
-  const end = new Date()
-  return { start: new Date(end.getTime() - 24 * 60 * 60 * 1000).toISOString(), end: end.toISOString() }
+  return recentWindow()
 }
 
-async function loadAlerts(page: number, includeSummary: boolean) {
+// 保留已提交的筛选条件。分页期间固定查询边界，避免新行挤动正在浏览的记录。
+function applyIncoming(batch: AuditAlert[]) {
+  if (!activeSearch || !matches) return
+  const incoming = batch.filter(matches)
+  if (!incoming.length) return
+  if (paging || currentPage.value > 1 || pendingCount.value) {
+    pendingCount.value += incoming.length
+    return
+  }
+  results.value = mergeAlertPages(results.value, summarizeAlerts(incoming), alertPageSize)
+  // 查询结束时间是开区间。后续翻页需要包含首页已合并的最后一毫秒。
+  activeSearch.end = new Date(incoming[incoming.length - 1]!.timeMs + 1).toISOString()
+}
+onScopeDispose(auditStore.onBatch(applyIncoming))
+
+async function loadAlerts(
+  page: number,
+  includeSummary: boolean,
+  shared?: ReturnType<typeof searchAuditAlerts>,
+) {
   if (!activeSearch) return false
   const version = ++searchVersion
+  paging = !includeSummary
   loading.value = true
   try {
-    const resp = await searchAuditAlerts({
+    const request = shared ?? searchAuditAlerts({
       ...activeSearch,
       limit: alertPageSize,
       offset: (page - 1) * alertPageSize,
       includeSummary,
     })
+    const resp = await request
     if (version === searchVersion && resp.data.code === 0) {
-      alerts.value = resp.data.data.items || []
-      if (resp.data.data.total != null) alertTotal.value = resp.data.data.total
-      if (resp.data.data.redCount != null) redAlertCount.value = resp.data.data.redCount
-      if (resp.data.data.orangeCount != null) orangeAlertCount.value = resp.data.data.orangeCount
-      if (resp.data.data.blueCount != null) blueAlertCount.value = resp.data.data.blueCount
+      // 首页请求进行中也可能收到 SSE，合并已有增量，避免慢响应覆盖新告警。
+      results.value = includeSummary
+        ? mergeAlertPages(resp.data.data, results.value, alertPageSize)
+        : { ...results.value, items: resp.data.data.items }
       currentPage.value = page
       return true
     }
@@ -98,30 +130,53 @@ async function loadAlerts(page: number, includeSummary: boolean) {
     if (version === searchVersion) message.error('查询审计告警失败')
     return false
   } finally {
-    if (version === searchVersion) loading.value = false
+    if (version === searchVersion) {
+      loading.value = false
+      paging = false
+    }
   }
 }
 
+function startSearch(
+  query: AuditAlertSearchParams,
+  live: boolean,
+  snapshot?: ReturnType<typeof auditStore.pendingSnapshot>,
+) {
+  activeSearch = { ...query }
+  matches = live ? liveFilter(query) : null
+  liveStart.value = live ? new Date(query.start).toLocaleString('zh-CN', { hour12: false }) : ''
+  interrupted.value = live && !auditStore.connected
+  pendingCount.value = 0
+  currentPage.value = 1
+  results.value = emptyAlertPage()
+  if (snapshot?.delta.items.length) {
+    results.value = mergeAlertPages(results.value, snapshot.delta, alertPageSize)
+    activeSearch.end = new Date(snapshot.delta.items[0]!.timeMs + 1).toISOString()
+  }
+  void loadAlerts(1, true, snapshot?.response)
+}
+
 function searchAlerts() {
-  const window = createWindow()
-  if (!window) return
-  activeSearch = {
-    ...window,
+  if (!auditStore.snapshotStarted) return
+  const range = createWindow()
+  if (!range) return
+  startSearch({
+    ...range,
     rule: filters.value.rule || undefined,
     namespace: filters.value.namespace || undefined,
-    priority: filters.value.priority || undefined,
-  }
-  currentPage.value = 1
-  alertTotal.value = 0
-  redAlertCount.value = 0
-  orangeAlertCount.value = 0
-  blueAlertCount.value = 0
-  alerts.value = []
-  loadAlerts(1, true)
+    priority: filters.value.priority,
+  }, !timeRange.value?.length)
+}
+
+function showLatest() {
+  if (!activeSearch || !liveStart.value) return
+  const end = new Date(Math.max(Date.now(), Date.parse(activeSearch.end))).toISOString()
+  startSearch({ ...activeSearch, end }, true)
 }
 
 async function changeAlertPage(page: number) {
   if (loading.value || page === currentPage.value) return
+  if (page === 1 && pendingCount.value) return showLatest()
   await loadAlerts(page, false)
 }
 
@@ -129,9 +184,13 @@ function showAlertTotal(total: number) {
   return `共 ${total} 条告警`
 }
 
-function resetFilters() {
+function clearFilters() {
   filters.value = { rule: '', namespace: '', priority: undefined }
   timeRange.value = undefined
+}
+
+function resetFilters() {
+  clearFilters()
   searchAlerts()
 }
 
@@ -157,6 +216,12 @@ function getAlertRowClassName(record: AuditAlert) {
 
 function field(record: AuditAlert, key: string) {
   return getOutputField(record.outputFields, key)
+}
+
+function resource(record: AuditAlert) {
+  return record.source === 'opa'
+    ? field(record, 'opa.target')
+    : `${field(record, 'ka.target.resource')} / ${field(record, 'ka.target.name')}`
 }
 
 async function loadHistoryReports() {
@@ -311,10 +376,37 @@ async function openPeriodReport(download: boolean) {
   }
 }
 
-onMounted(() => {
-  searchAlerts()
-  auditStore.init()
-  auditStore.connect()
+watch(
+  [() => authStore.isLoggedIn, () => auditStore.snapshotStarted],
+  ([loggedIn, started]) => {
+    if (!loggedIn) {
+      ++searchVersion
+      activeSearch = null
+      matches = null
+      loading.value = false
+      results.value = emptyAlertPage()
+      liveStart.value = ''
+      pendingCount.value = 0
+      interrupted.value = false
+      currentPage.value = 1
+      clearFilters()
+      return
+    }
+    if (!started) return
+    // 仅无筛选的默认首页可以复用铃铛的未过滤快照。
+    const { rule, namespace, priority } = filters.value
+    if (rule || namespace || priority || timeRange.value?.length) {
+      searchAlerts()
+      return
+    }
+    const snapshot = auditStore.pendingSnapshot()
+    startSearch(snapshot?.range ?? recentWindow(), true, snapshot)
+  },
+  { immediate: true },
+)
+
+watch(() => auditStore.connected, (connected) => {
+  if (!connected && liveStart.value) interrupted.value = true
 })
 </script>
 
@@ -322,9 +414,9 @@ onMounted(() => {
   <div class="audit-alert-page">
     <div class="alert-hero">
       <div class="alert-hero-main">
-        <a-tag color="blue">Falco Webhook · 实时</a-tag>
+        <a-tag color="blue">Falco / OPA · {{ streamStatus }}</a-tag>
         <h2>审计告警</h2>
-        <p>数据源：ClickHouse falco.events（source = k8s_audit）</p>
+        <p>数据源：ClickHouse · Kubernetes Audit / OPA</p>
       </div>
       <div class="latest-alert" v-if="latestAlert">
         <span>本页最新告警</span>
@@ -336,19 +428,19 @@ onMounted(() => {
     <div class="severity-grid">
       <div class="severity-card severity-total">
         <span>范围内告警</span>
-        <strong>{{ alertTotal }}</strong>
+        <strong>{{ results.total }}</strong>
       </div>
       <div class="severity-card severity-red">
         <span>红色告警</span>
-        <strong>{{ redAlertCount }}</strong>
+        <strong>{{ results.redCount }}</strong>
       </div>
       <div class="severity-card severity-orange">
         <span>橙色告警</span>
-        <strong>{{ orangeAlertCount }}</strong>
+        <strong>{{ results.orangeCount }}</strong>
       </div>
       <div class="severity-card severity-blue">
         <span>蓝色告警</span>
-        <strong>{{ blueAlertCount }}</strong>
+        <strong>{{ results.blueCount }}</strong>
       </div>
     </div>
 
@@ -363,14 +455,16 @@ onMounted(() => {
             :placeholder="['开始时间', '结束时间']"
             class="time-range-picker"
           />
-          <span class="range-hint">不选时间时查询近 24 小时</span>
+          <span class="range-hint">
+            {{ liveStart ? `统计起点 ${liveStart}` : '不选时间时查询近 24 小时' }}
+          </span>
           <a-button :disabled="timeRange?.length !== 2 || periodReportLoading" :loading="periodReportLoading" @click="openPeriodReport(false)">预览时间段报告</a-button>
           <a-button :disabled="timeRange?.length !== 2 || periodReportLoading" @click="openPeriodReport(true)">下载时间段报告</a-button>
         </div>
         <div class="filter-bar">
       <a-input
         v-model:value="filters.rule"
-        placeholder="按规则名筛选"
+        placeholder="按规则名筛选（中/英文）"
         allow-clear
         style="width: 220px"
         @press-enter="searchAlerts"
@@ -389,13 +483,16 @@ onMounted(() => {
         style="width: 160px"
         :options="priorityOptions.map((p) => ({ label: p, value: p }))"
       />
-      <a-button type="primary" :loading="loading" @click="searchAlerts">查询</a-button>
+      <a-button type="primary" :loading="loading" :disabled="!auditStore.snapshotStarted" @click="searchAlerts">查询</a-button>
       <a-button @click="resetFilters">重置</a-button>
+      <a-button v-if="pendingCount || interrupted" type="link" :disabled="loading" @click="showLatest">
+        {{ interrupted ? '推送曾中断，重新同步' : `有 ${pendingCount} 条新告警，查看最新` }}
+      </a-button>
         </div>
 
         <a-table
       class="alert-table"
-      :data-source="alerts"
+      :data-source="results.items"
       :loading="loading"
       row-key="uuid"
       :pagination="false"
@@ -424,8 +521,7 @@ onMounted(() => {
       </a-table-column>
       <a-table-column title="资源" key="resource" :width="180">
         <template #default="{ record }">
-          {{ field(record, 'ka.target.resource') }} /
-          {{ field(record, 'ka.target.name') }}
+          {{ resource(record) }}
         </template>
       </a-table-column>
       <a-table-column title="操作用户" key="user" :width="260">
@@ -488,7 +584,7 @@ onMounted(() => {
           <a-pagination
             :current="currentPage"
             :page-size="alertPageSize"
-            :total="alertTotal"
+            :total="results.total ?? 0"
             :show-size-changer="false"
             :show-total="showAlertTotal"
             :disabled="loading"
