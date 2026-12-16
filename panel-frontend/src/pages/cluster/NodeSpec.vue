@@ -656,9 +656,6 @@ watch(
             </a-table>
           </div>
         </a-tab-pane>
-        <a-tab-pane key="events" tab="事件">
-          <div class="tab-placeholder">事件列表将在此处显示</div>
-        </a-tab-pane>
       </a-tabs>
     </a-spin>
     <AnnotationEditorDialog
