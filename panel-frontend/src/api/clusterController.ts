@@ -315,6 +315,23 @@ export async function getNode(
   })
 }
 
+/** 获取某个节点上的 Pod 列表 GET /cluster/nodes/${param0}/pods */
+export async function getNodePods(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getNodePodsParams,
+  options?: { [key: string]: any }
+) {
+  const { node_name: param0, ...queryParams } = params
+  return request<API.BaseResponseK8sListResponsePodVO>(
+    `/cluster/nodes/${encodeURIComponent(param0)}/pods`,
+    {
+      method: 'GET',
+      params: { ...queryParams },
+      ...(options || {}),
+    }
+  )
+}
+
 /** 获取某个节点全部信息，yaml形式 GET /cluster/nodes/${param0}/all */
 export async function getNodeAll(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

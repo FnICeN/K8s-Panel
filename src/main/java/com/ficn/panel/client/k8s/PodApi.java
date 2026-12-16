@@ -25,6 +25,11 @@ public class PodApi {
         });
     }
 
+    public K8sListResponse<PodVO> listByNode(String token, String nodeName) {
+        return k8sHttpClient.get(token, K8sApiPaths.nodePods(nodeName), new ParameterizedTypeReference<>() {
+        });
+    }
+
     public PodSpecResponse get(String token, String namespace, String podName) {
         return k8sHttpClient.get(token, K8sApiPaths.pod(namespace, podName), PodSpecResponse.class);
     }

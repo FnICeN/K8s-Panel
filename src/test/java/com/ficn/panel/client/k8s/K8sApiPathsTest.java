@@ -1,8 +1,11 @@
 package com.ficn.panel.client.k8s;
 
+import com.ficn.panel.exception.BusinessException;
+import com.ficn.panel.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class K8sApiPathsTest {
 
@@ -61,5 +64,25 @@ class K8sApiPathsTest {
         assertThat(K8sApiPaths.withDryRun(
                 K8sApiPaths.gatekeeperConstraint("v1beta1", "ubaloaaccesses", "uba-loa-access"), true))
                 .isEqualTo("/apis/constraints.gatekeeper.sh/v1beta1/ubaloaaccesses/uba-loa-access?dryRun=All");
+    }
+
+    @Test
+    void nodePodsUsesClusterWidePodsEndpointWithEncodedFieldSelector() {
+        assertThat(K8sApiPaths.nodePods("worker-1"))
+                .isEqualTo("/api/v1/pods?fieldSelector=spec.nodeName%3Dworker-1");
+        assertThat(K8sApiPaths.nodePods("worker 1"))
+                .isEqualTo("/api/v1/pods?fieldSelector=spec.nodeName%3Dworker%201");
+        assertThat(K8sApiPaths.nodePods("worker&x"))
+                .isEqualTo("/api/v1/pods?fieldSelector=spec.nodeName%3Dworker%26x");
+    }
+
+    @Test
+    void nodePodsRejectsBlankNamesAndSelectorInjection() {
+        for (String invalid : new String[]{null, "", "   ", "worker-1,metadata.name=other",
+                "worker-1=other", "worker-1!=other"}) {
+            assertThatThrownBy(() -> K8sApiPaths.nodePods(invalid))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PARAMS_ERROR.getCode()));
+        }
     }
 }

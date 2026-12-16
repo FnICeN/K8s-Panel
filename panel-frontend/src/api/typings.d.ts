@@ -293,6 +293,10 @@ declare namespace API {
     node_name: string
   }
 
+  type getNodePodsParams = {
+    node_name: string
+  }
+
   type getPodAllParams = {
     namespace: string
     pod_name: string
@@ -589,8 +593,18 @@ declare namespace API {
     status?: StatusVO
   }
 
+  type PodContainerVO = {
+    name?: string
+    resources?: {
+      requests?: Record<string, string>
+      limits?: Record<string, string>
+    }
+  }
+
   type SpecVO = {
     nodeName?: string
+    containers?: PodContainerVO[]
+    initContainers?: PodContainerVO[]
     type?: string
     clusterIP?: string
     externalIPs?: string[]

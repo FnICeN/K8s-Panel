@@ -224,6 +224,17 @@ public class ClusterController {
         return ResultUtils.success(nodeService.editAnnotation(user.getIdToken(), name, body, dryRun));
     }
 
+    @GetMapping(value = "/nodes/{node_name}/pods", produces = "application/json")
+    @Operation(summary = "获取某个节点上的 Pod 列表")
+    public BaseResponse<K8sListResponse<PodVO>> getNodePods(
+            @PathVariable("node_name") String name, HttpServletRequest request) {
+        User user = userService.getLoginUser(request);
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        K8sListResponse<PodVO> pods = nodeService.getNodePods(user.getIdToken(), name);
+        ThrowUtils.throwIf(pods == null, ErrorCode.NOT_FOUND_ERROR, "获取节点 Pod 列表失败，节点可能不存在");
+        return ResultUtils.success(pods);
+    }
+
     @GetMapping(value = "/nodes/{node_name}/all", produces = "application/json")
     @Operation(summary = "获取某个节点全部信息，yaml形式")
     public BaseResponse<String> getNodeAll(@PathVariable("node_name") String name, HttpServletRequest request) {

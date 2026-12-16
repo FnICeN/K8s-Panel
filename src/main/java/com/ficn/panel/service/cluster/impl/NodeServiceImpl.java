@@ -86,6 +86,11 @@ public class NodeServiceImpl implements NodeService {
     }
 
     @Override
+    public K8sListResponse<PodVO> getNodePods(String token, String nodeName) {
+        return podApi.listByNode(token, nodeName);
+    }
+
+    @Override
     public NodeSpecResponse setSchedulability(String token, String nodeName,
                                               ResourcePatchRequests.Schedulability request, boolean dryRun) {
         NodeSpecResponse result = nodeApi.patch(token, nodeName,
