@@ -83,6 +83,11 @@ public class RestTemplateK8sHttpClient implements K8sHttpClient {
         exchange(token, path, HttpMethod.DELETE, null, Void.class, MediaType.APPLICATION_JSON);
     }
 
+    @Override
+    public void delete(String token, String path, Object body) {
+        exchange(token, path, HttpMethod.DELETE, body, Void.class, MediaType.APPLICATION_JSON);
+    }
+
     private <T> T exchange(String token, String path, HttpMethod method, Object body, Class<T> responseType,
                           MediaType accept) {
         return exchange(token, path, method, body, responseType, accept, MediaType.APPLICATION_JSON);

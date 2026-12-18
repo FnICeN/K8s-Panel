@@ -19,4 +19,6 @@ public interface K8sHttpClient {
     <T> T patchMerge(String token, String path, Object body, Class<T> responseType);
 
     void delete(String token, String path);
+
+    void delete(String token, String path, Object body);
 }

@@ -315,6 +315,18 @@ public class ClusterController {
         return ResultUtils.success(true);
     }
 
+      @PostMapping(value = "/pods/{namespace}/{pod_name}/force-delete", produces = "application/json")
+      @Operation(summary = "强制移除正在删除且所属节点失联的 Pod")
+      public BaseResponse<Boolean> forceDeletePod(@PathVariable("namespace") String namespace,
+                                                   @PathVariable("pod_name") String name,
+                                                   @RequestParam("uid") String uid,
+                                                   HttpServletRequest request) {
+          User user = userService.getLoginUser(request);
+          ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+          podService.forceDeletePod(user.getIdToken(), namespace, name, uid);
+          return ResultUtils.success(true);
+      }
+
     @GetMapping(value="/pods/{namespace}/{pod_name}/all", produces = "application/json")
     @Operation(summary = "获取某个pod全部信息，yaml形式")
     public BaseResponse<String> getPodAll(@PathVariable("namespace") String namespace, @PathVariable("pod_name") String name, HttpServletRequest request) {

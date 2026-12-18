@@ -1,8 +1,13 @@
 package com.ficn.panel.service.cluster.impl;
 
 import com.ficn.panel.client.k8s.PodApi;
+import com.ficn.panel.client.k8s.NodeApi;
 import com.ficn.panel.exception.BusinessException;
+import com.ficn.panel.model.dto.cluster.NodeSpecResponse;
 import com.ficn.panel.model.dto.cluster.PodSpecResponse;
+import com.ficn.panel.model.entity.Node;
+import com.ficn.panel.model.entity.ObjectMeta;
+import com.ficn.panel.model.entity.Pod;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -19,6 +25,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.only;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class PodServiceImplTest {
@@ -26,12 +33,16 @@ class PodServiceImplTest {
     @Mock
     private PodApi podApi;
 
+    @Mock
+    private NodeApi nodeApi;
+
     private PodServiceImpl podService;
 
     @BeforeEach
     void setUp() {
         podService = new PodServiceImpl();
         ReflectionTestUtils.setField(podService, "podApi", podApi);
+        ReflectionTestUtils.setField(podService, "nodeApi", nodeApi);
     }
 
     @Test
@@ -50,6 +61,76 @@ class PodServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Pod 不存在");
         verify(podApi, only()).get("token", "demo", "missing");
+    }
+
+    @Test
+    void forceDeleteRequiresTerminatingPodOnOfflineNodeAndPreservesUid() {
+        when(podApi.get("token", "demo", "web-1")).thenReturn(pod("uid-1", "2026-12-17T05:55:27Z"));
+        when(nodeApi.get("token", "worker-1")).thenReturn(node("Unknown"));
+
+        podService.forceDeletePod("token", "demo", "web-1", "uid-1");
+
+        verify(podApi).forceDelete("token", "demo", "web-1", "uid-1");
+    }
+
+    @Test
+    void forceDeleteRejectsStaleUid() {
+        when(podApi.get("token", "demo", "web-1")).thenReturn(pod("new-uid", "2026-12-17T05:55:27Z"));
+
+        assertThatThrownBy(() -> podService.forceDeletePod("token", "demo", "web-1", "old-uid"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Pod 已变化");
+        verify(podApi, never()).forceDelete(eq("token"), eq("demo"), eq("web-1"), eq("old-uid"));
+    }
+
+    @Test
+    void forceDeleteRejectsPodNotDeletingOrNodeStillReady() {
+        when(podApi.get("token", "demo", "web-1"))
+                .thenReturn(pod("uid-1", null), pod("uid-1", "2026-12-17T05:55:27Z"));
+        assertThatThrownBy(() -> podService.forceDeletePod("token", "demo", "web-1", "uid-1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("尚未进入 Terminating");
+
+        when(nodeApi.get("token", "worker-1")).thenReturn(node("True"));
+        assertThatThrownBy(() -> podService.forceDeletePod("token", "demo", "web-1", "uid-1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("未显示为失联");
+        verify(podApi, never()).forceDelete(eq("token"), eq("demo"), eq("web-1"), eq("uid-1"));
+    }
+
+    @Test
+    void forceDeleteRejectsPodWithFinalizer() {
+        PodSpecResponse pod = pod("uid-1", "2026-12-17T05:55:27Z");
+        pod.getMetadata().setFinalizers(List.of("example.com/cleanup"));
+        when(podApi.get("token", "demo", "web-1")).thenReturn(pod);
+
+        assertThatThrownBy(() -> podService.forceDeletePod("token", "demo", "web-1", "uid-1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("finalizer");
+        verify(podApi, never()).forceDelete(eq("token"), eq("demo"), eq("web-1"), eq("uid-1"));
+    }
+
+    private static PodSpecResponse pod(String uid, String deletionTimestamp) {
+        PodSpecResponse pod = new PodSpecResponse();
+        ObjectMeta metadata = new ObjectMeta();
+        metadata.setUid(uid);
+        metadata.setDeletionTimestamp(deletionTimestamp);
+        pod.setMetadata(metadata);
+        Pod.PodSpec spec = new Pod.PodSpec();
+        spec.setNodeName("worker-1");
+        pod.setSpec(spec);
+        return pod;
+    }
+
+    private static NodeSpecResponse node(String readyStatus) {
+        NodeSpecResponse node = new NodeSpecResponse();
+        Node.NodeStatus status = new Node.NodeStatus();
+        Node.NodeStatus.Condition ready = new Node.NodeStatus.Condition();
+        ready.setType("Ready");
+        ready.setStatus(readyStatus);
+        status.setConditions(List.of(ready));
+        node.setStatus(status);
+        return node;
     }
 
     @Test

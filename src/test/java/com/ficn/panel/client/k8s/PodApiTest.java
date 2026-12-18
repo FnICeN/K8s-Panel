@@ -16,6 +16,8 @@ import static org.mockito.Mockito.only;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
+import java.util.Map;
 
 class PodApiTest {
     @Test
@@ -25,6 +27,18 @@ class PodApiTest {
         new PodApi(client).delete("token", "demo", "web-1");
 
         verify(client, only()).delete("token", "/api/v1/namespaces/demo/pods/web-1");
+    }
+
+    @Test
+    void forceDeleteUsesZeroGracePeriodAndUidPrecondition() {
+        K8sHttpClient client = mock(K8sHttpClient.class);
+        new PodApi(client).forceDelete("token", "demo", "web-1", "uid-1");
+
+        ArgumentCaptor<Object> body = ArgumentCaptor.forClass(Object.class);
+        verify(client).delete(eq("token"), eq("/api/v1/namespaces/demo/pods/web-1"), body.capture());
+        assertThat(body.getValue()).isEqualTo(Map.of(
+                "apiVersion", "v1", "kind", "DeleteOptions", "gracePeriodSeconds", 0,
+                "preconditions", Map.of("uid", "uid-1")));
     }
 
 

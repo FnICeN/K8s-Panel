@@ -54,6 +54,14 @@ public class PodApi {
         k8sHttpClient.delete(token, K8sApiPaths.pod(namespace, podName));
     }
 
+    public void forceDelete(String token, String namespace, String podName, String uid) {
+        k8sHttpClient.delete(token, K8sApiPaths.pod(namespace, podName), Map.of(
+                "apiVersion", "v1",
+                "kind", "DeleteOptions",
+                "gracePeriodSeconds", 0,
+                "preconditions", Map.of("uid", uid)));
+    }
+
     @SuppressWarnings("unchecked")
     public Map<String, Object> patchEphemeralContainers(String token, String namespace, String podName,
                                                          Object patch, boolean dryRun) {

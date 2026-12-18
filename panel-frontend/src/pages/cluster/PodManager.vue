@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { getNamespaces, getPodsAll } from '@/api/clusterController.ts'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
+import { getPodDisplayStatus, getPodDisplayStatusColor } from '@/utils/podDisplayStatus.ts'
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
@@ -59,28 +60,8 @@ const getPodStatus = (pod: API.PodVO) => {
   return pod.status as PodListStatus | undefined
 }
 
-const getPodPhase = (pod: API.PodVO) => {
-  return getPodStatus(pod)?.phase
-}
-
 const getPodIP = (pod: API.PodVO) => {
   return getPodStatus(pod)?.podIP
-}
-
-const getPodStatusColor = (pod: API.PodVO) => {
-  const phase = getPodPhase(pod)
-  switch (phase) {
-    case 'Running':
-      return 'green'
-    case 'Pending':
-      return 'gold'
-    case 'Failed':
-      return 'red'
-    case 'Succeeded':
-      return 'blue'
-    default:
-      return 'default'
-  }
 }
 
 const getReadyContainers = (pod: API.PodVO) => {
@@ -136,8 +117,8 @@ const filterNamespaceOption = (input: string, option: any) => {
       </a-table-column>
       <a-table-column title="状态" key="status">
         <template #default="{ record }">
-          <a-tag :color="getPodStatusColor(record)">
-            {{ getPodPhase(record) || '-' }}
+          <a-tag :color="getPodDisplayStatusColor(record)">
+            {{ getPodDisplayStatus(record) || '-' }}
           </a-tag>
         </template>
       </a-table-column>

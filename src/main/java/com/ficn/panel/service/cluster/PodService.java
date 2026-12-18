@@ -22,6 +22,8 @@ public interface PodService {
 
     void deletePod(String token, String namespace, String podName);
 
+    void forceDeletePod(String token, String namespace, String podName, String expectedUid);
+
     PodEphemeralContainersPatchResponse patchEphemeralContainers(String token, String namespace,
             String podName, Map<String, Object> patch, boolean dryRun);
 }

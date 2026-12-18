@@ -406,6 +406,7 @@ declare namespace API {
     name?: string
     namespace?: string
     creationTimestamp?: string
+    deletionTimestamp?: string
     labels?: Record<string, any>
   }
 
@@ -486,6 +487,7 @@ declare namespace API {
     name?: string
     uid?: string
     creationTimestamp?: string
+    deletionTimestamp?: string
     namespace?: string
     labels?: Record<string, any>
     annotations?: Record<string, any>

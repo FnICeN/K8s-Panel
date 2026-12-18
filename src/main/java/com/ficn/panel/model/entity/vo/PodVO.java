@@ -15,6 +15,7 @@ public class PodVO {
     public static class MetadataVO {
         private String name;
         private String creationTimestamp;
+        private String deletionTimestamp;
         private String namespace;
     }
 

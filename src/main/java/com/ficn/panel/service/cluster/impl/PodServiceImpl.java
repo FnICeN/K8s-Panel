@@ -1,6 +1,7 @@
 package com.ficn.panel.service.cluster.impl;
 
 import com.ficn.panel.client.k8s.PodApi;
+import com.ficn.panel.client.k8s.NodeApi;
 import com.ficn.panel.exception.BusinessException;
 import com.ficn.panel.exception.ErrorCode;
 import com.ficn.panel.model.dto.cluster.K8sListResponse;
@@ -21,6 +22,9 @@ import java.util.Map;
 public class PodServiceImpl implements PodService {
     @Resource
     private PodApi podApi;
+
+    @Resource
+    private NodeApi nodeApi;
 
     @Override
     public K8sListResponse<PodVO> getPods(String token, String namespace) {
@@ -62,6 +66,41 @@ public class PodServiceImpl implements PodService {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Pod 不存在");
         }
         podApi.delete(token, namespace, podName);
+    }
+
+    @Override
+    public void forceDeletePod(String token, String namespace, String podName, String expectedUid) {
+        if (expectedUid == null || expectedUid.isBlank()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "必须提供待清理 Pod 的 UID");
+        }
+        PodSpecResponse pod = podApi.get(token, namespace, podName);
+        if (pod == null || pod.getMetadata() == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Pod 不存在");
+        }
+        if (!expectedUid.equals(pod.getMetadata().getUid())) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "Pod 已变化，请刷新后重试");
+        }
+        if (pod.getMetadata().getDeletionTimestamp() == null) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "Pod 尚未进入 Terminating 状态");
+        }
+        if (pod.getMetadata().getFinalizers() != null && !pod.getMetadata().getFinalizers().isEmpty()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "Pod 存在 finalizer，请先处理阻塞删除的控制器");
+        }
+        String nodeName = pod.getSpec() == null ? null : pod.getSpec().getNodeName();
+        if (nodeName == null || nodeName.isBlank()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "Pod 未分配到节点，不能执行失联节点清理");
+        }
+        var node = nodeApi.get(token, nodeName);
+        if (node == null || node.getStatus() == null || node.getStatus().getConditions() == null) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "无法确认节点状态，请刷新后重试");
+        }
+        boolean nodeOffline = node.getStatus().getConditions().stream()
+                .anyMatch(condition -> "Ready".equals(condition.getType())
+                        && ("False".equals(condition.getStatus()) || "Unknown".equals(condition.getStatus())));
+        if (!nodeOffline) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "节点当前未显示为失联，不能强制移除 Pod");
+        }
+        podApi.forceDelete(token, namespace, podName, expectedUid);
     }
 
     @Override

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, h, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { deletePod, getPod, getPodAll, getPodLog, patchPodEphemeralContainers } from '@/api/clusterController.ts'
+import { deletePod, forceDeletePod, getPod, getPodAll, getPodLog, patchPodEphemeralContainers } from '@/api/clusterController.ts'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName.ts'
+import { getPodDisplayStatus, getPodDisplayStatusColor } from '@/utils/podDisplayStatus.ts'
 import { DeleteOutlined, RedoOutlined } from '@ant-design/icons-vue'
 import { message, Modal } from 'ant-design-vue'
 
@@ -19,6 +20,9 @@ const logsLoading = ref(false)
 const logs = ref('')
 const selectedContainer = ref<string>()
 const deleting = ref(false)
+const forceDeleting = ref(false)
+const forceDeleteOpen = ref(false)
+const confirmedOldPodStopped = ref(false)
 const patchContent = ref(JSON.stringify({
   spec: {
     ephemeralContainers: [{
@@ -180,19 +184,21 @@ const handleDelete = () => {
   })
 }
 
-const getPodStatusColor = (pod: API.PodSpecResponse) => {
-  const phase = pod.status?.phase
-  switch (phase) {
-    case 'Running':
-      return 'green'
-    case 'Pending':
-      return 'gold'
-    case 'Failed':
-      return 'red'
-    case 'Succeeded':
-      return 'blue'
-    default:
-      return 'default'
+const handleForceDelete = async () => {
+  const uid = podData.value.metadata?.uid
+  if (!confirmedOldPodStopped.value || !uid) return
+  try {
+    forceDeleting.value = true
+    const response = await forceDeletePod({ namespace: namespace.value, pod_name: podName.value, uid })
+    if (response.data.code !== 0) return
+    forceDeleteOpen.value = false
+    message.success('强制移除请求已提交')
+    await router.push({ path: '/pods', query: { namespace: namespace.value } })
+  } catch (error) {
+    console.error('Failed to force delete Pod:', error)
+    message.error('强制移除 Pod 失败，请刷新并检查节点状态')
+  } finally {
+    forceDeleting.value = false
   }
 }
 
@@ -218,8 +224,36 @@ const getRestartCount = (pod: API.PodSpecResponse) => {
       <div class="pod-actions">
         <a-button @click="handleRefresh" :loading="loading" :icon="h(RedoOutlined)">刷新</a-button>
         <a-button danger type="primary" :loading="deleting" :icon="h(DeleteOutlined)" @click="handleDelete">删除</a-button>
+        <a-button
+          v-if="podData.metadata?.deletionTimestamp && podData.metadata?.uid"
+          danger
+          :disabled="deleting"
+          :loading="forceDeleting"
+          @click="confirmedOldPodStopped = false; forceDeleteOpen = true"
+        >强制移除</a-button>
       </div>
     </div>
+
+    <a-alert
+      v-if="podData.metadata?.deletionTimestamp"
+      type="warning"
+      show-icon
+      message="Pod 正在删除，常规删除可能无效。确认原节点断电或旧容器停止后可强制移除。"
+      style="margin-bottom: 16px"
+    />
+
+    <a-modal
+      v-model:open="forceDeleteOpen"
+      title="确认强制移除 Pod"
+      ok-text="强制移除"
+      ok-type="danger"
+      :ok-button-props="{ disabled: !confirmedOldPodStopped }"
+      :confirm-loading="forceDeleting"
+      @ok="handleForceDelete"
+    >
+      <p>立即移除 {{ namespace }}/{{ podName }}（原节点：{{ getNodeDisplayName(podData.spec?.nodeName) }}）。仅网络失联时，旧容器可能仍在运行。</p>
+      <a-checkbox v-model:checked="confirmedOldPodStopped">我已确认原节点断电或旧容器已停止</a-checkbox>
+    </a-modal>
 
     <a-spin :spinning="loading">
       <a-tabs v-model:activeKey="activeTab">
@@ -229,8 +263,8 @@ const getRestartCount = (pod: API.PodSpecResponse) => {
               <div class="status-grid">
                 <div class="status-item">
                   <span class="status-label">状态</span>
-                  <a-tag :color="getPodStatusColor(podData)">
-                    {{ podData.status?.phase || '-' }}
+                  <a-tag :color="getPodDisplayStatusColor(podData)">
+                    {{ getPodDisplayStatus(podData) || '-' }}
                   </a-tag>
                 </div>
                 <div class="status-item">
