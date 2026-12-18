@@ -39,10 +39,11 @@ myAxios.interceptors.response.use(
       } catch {
         // Pinia 尚未就绪时忽略
       }
+      // 本地会话已过期也可以继续退出 Keycloak，由退出流程统一提示。
+      if (response.config.url === '/auth/logout') return response
       // 不是获取用户信息的请求，并且用户目前不是已经在用户登录页面，则显示登录对话框
       if (
         !response.request.responseURL.includes('user/get/login') &&
-        !response.request.responseURL.includes('/auth/logout') &&
         !window.location.pathname.includes('/user/login')
       ) {
         message.warning('请先登录')

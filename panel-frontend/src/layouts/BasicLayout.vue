@@ -137,7 +137,7 @@
       :confirm-loading="loggingOut"
       @ok="doLogout"
     >
-      退出后需要重新登录才能继续操作，确定退出吗？
+      退出集控台后，请在新标签页点击“注销”以结束 Keycloak 会话。这也可能使同一浏览器中的其他单点登录应用退出。
     </a-modal>
   </a-layout>
 </template>
@@ -160,7 +160,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons-vue'
-import { message, Empty, type MenuProps, type ItemType } from 'ant-design-vue'
+import { Empty, type MenuProps, type ItemType } from 'ant-design-vue'
 import LoginDialog from '@/components/LoginDialog.vue'
 import CreateResourceDialog from '@/components/CreateResourceDialog.vue'
 import UploadResourceDialog from '@/components/UploadResourceDialog.vue'
@@ -169,7 +169,7 @@ import { getOutputField, getPriorityColor } from '@/utils/audit'
 import { getNodeDisplayName } from '@/utils/nodeDisplayName'
 import { useAuthStore } from '@/stores/auth'
 import { useAuditStore } from '@/stores/audit'
-import { logout } from '@/api/authController'
+import { logoutWithKeycloak } from '@/composables/useAuth'
 import { useTheme } from '@/composables/useTheme'
 
 const router = useRouter()
@@ -241,16 +241,7 @@ const logoutConfirmOpen = ref(false)
 const doLogout = async () => {
   loggingOut.value = true
   try {
-    const response = await logout()
-    // 无论后端是否仍持有会话，前端都切回未登录态
-    authStore.setLoggedIn(false)
-    if (response.data.code === 0) {
-      message.success('已退出登录')
-    }
-  } catch (error) {
-    console.error('退出登录失败:', error)
-    authStore.setLoggedIn(false)
-    message.error('退出登录失败')
+    await logoutWithKeycloak()
   } finally {
     loggingOut.value = false
     logoutConfirmOpen.value = false

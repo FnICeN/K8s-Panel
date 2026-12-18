@@ -1,6 +1,7 @@
 package com.ficn.panel.controller;
 
 import com.ficn.panel.common.BaseResponse;
+import com.ficn.panel.config.OidcPropertiesConfig;
 import com.ficn.panel.exception.BusinessException;
 import com.ficn.panel.exception.ErrorCode;
 import com.ficn.panel.exception.GatekeeperReauthRequiredException;
@@ -10,6 +11,7 @@ import com.ficn.panel.model.dto.auth.PollTokenResponse;
 import com.ficn.panel.model.dto.enums.AuthScopeEnum;
 import com.ficn.panel.model.entity.User;
 import com.ficn.panel.service.auth.AuthService;
+import com.ficn.panel.service.user.impl.UserServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static com.ficn.panel.constant.UserConstant.DEVICE_CODE;
 import static com.ficn.panel.constant.UserConstant.REQUIRED_AUTH_SCOPE;
@@ -27,6 +30,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
@@ -40,6 +46,39 @@ class AuthControllerTest {
     void setUp() {
         authController = new AuthController();
         ReflectionTestUtils.setField(authController, "authService", authService);
+        ReflectionTestUtils.setField(authController, "userService", new UserServiceImpl());
+    }
+
+    @Test
+    void logoutClearsPanelAndBrowserCanReachKeycloakWithoutPanelSession() throws Exception {
+        var config = new OidcPropertiesConfig();
+        config.setIssuer("https://sso.example.org/auth/realms/test/");
+        ReflectionTestUtils.setField(authController, "oidcPropertiesConfig", config);
+        var mvc = MockMvcBuilders.standaloneSetup(authController).build();
+        var session = new MockHttpSession();
+        session.setAttribute(USER_LOGIN_STATE, new User("access", "id"));
+
+        mvc.perform(post("/auth/logout").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(true));
+        assertThat(session.getAttribute(USER_LOGIN_STATE)).isNull();
+        mvc.perform(get("/auth/keycloak-logout").param("redirect_uri", "https://other.example.org"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(redirectedUrl("https://sso.example.org/auth/realms/test/protocol/openid-connect/logout"));
+    }
+
+    @Test
+    void logoutWhilePollingDoesNotRestorePreviousUser() {
+        var request = new MockHttpServletRequest();
+        var session = request.getSession();
+        session.setAttribute(DEVICE_CODE, "old-code");
+        when(authService.pollToken("old-code")).thenAnswer(invocation -> {
+            authController.logout(request);
+            return new PollTokenResponse();
+        });
+
+        assertThatThrownBy(() -> authController.pollToken(request)).isInstanceOf(BusinessException.class);
+        assertThat(session.getAttribute(USER_LOGIN_STATE)).isNull();
     }
 
     @Test

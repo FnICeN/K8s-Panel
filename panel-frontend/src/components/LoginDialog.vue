@@ -2,7 +2,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { useAuth } from '@/composables/useAuth'
+import { logoutWithKeycloak, useAuth } from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -74,7 +74,8 @@ const handleOpenAuthPage = () => {
 }
 
 const handlePollToken = async () => {
-  if (!deviceCodeData.value?.interval) {
+  const device = deviceCodeData.value
+  if (!device?.interval) {
     error.value = '缺少轮询间隔信息'
     return
   }
@@ -82,9 +83,10 @@ const handlePollToken = async () => {
   polling.value = true
   error.value = null
 
-  const intervalMs = deviceCodeData.value.interval * 1000
+  const intervalMs = device.interval * 1000
 
   const finishLogin = async () => {
+    if (!visible.value || deviceCodeData.value !== device) return
     if (pollingIntervalId.value) {
       clearInterval(pollingIntervalId.value)
       pollingIntervalId.value = null
@@ -102,13 +104,13 @@ const handlePollToken = async () => {
   }
 
   pollingIntervalId.value = window.setInterval(async () => {
-    const success = await pollForToken(deviceCodeData.value?.interval || 5)
+    const success = await pollForToken(device.interval)
     if (success) {
       finishLogin()
     }
   }, intervalMs)
 
-  const firstPoll = await pollForToken(deviceCodeData.value.interval)
+  const firstPoll = await pollForToken(device.interval)
   if (firstPoll) {
     finishLogin()
   }
@@ -116,6 +118,12 @@ const handlePollToken = async () => {
 
 const handleCancel = () => {
   visible.value = false
+}
+
+const handleSwitchAccount = () => {
+  visible.value = false
+  resetState()
+  void logoutWithKeycloak()
 }
 
 defineExpose({
@@ -134,7 +142,7 @@ defineExpose({
     @cancel="handleCancel"
   >
     <div class="login-content">
-      <a-spin :spinning="loading">
+      <a-spin :spinning="loading && !polling">
         <div v-if="deviceCodeData" class="device-code-section">
           <a-alert v-if="error" :message="error" type="error" show-icon closable class="mb-16" />
           <div class="info-item">
@@ -163,6 +171,11 @@ defineExpose({
             <p>1. 点击"前往认证"按钮访问Keycloak认证页面</p>
             <p>2. 在认证页面输入用户代码完成认证</p>
             <p>3. 认证完成后，点击"获取Token"按钮完成登录</p>
+            <p>
+              提示已登录其他用户？
+              <a-button type="link" size="small" @click="handleSwitchAccount">注销旧账号</a-button>
+              在 Keycloak 确认注销后，返回集控台重新点击“登录”获取新代码。
+            </p>
           </div>
         </div>
         <div v-else-if="error" class="error-section">

@@ -18,10 +18,10 @@ export async function getLoginStatus(options?: { [key: string]: any }) {
   })
 }
 
-/** 此处后端没有提供注释 GET /auth/logout */
+/** 结束集控台会话 POST /auth/logout */
 export async function logout(options?: { [key: string]: any }) {
   return request<API.BaseResponseBoolean>('/auth/logout', {
-    method: 'GET',
+    method: 'POST',
     ...(options || {}),
   })
 }
